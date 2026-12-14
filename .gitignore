@@ -3,3 +3,6 @@
 target/
 __pycache__/
 backups/
+bootstrap/
+ensayo/
+caddy/

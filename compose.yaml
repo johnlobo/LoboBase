@@ -1,51 +1,54 @@
+# LoboBase en un servidor, detrás de tu Caddy (en contenedor). Antes: python3 setup.py
 name: lobobase
 
 services:
   rauthy:
     image: ghcr.io/sebadob/rauthy:0.38.3
     restart: unless-stopped
-    env_file: .env
+    env_file: ${ENV_FILE:-.env}
     volumes:
       - ./rauthy/config.toml:/app/config.toml:ro
+      - ${BOOTSTRAP_PATH:-./bootstrap}:/app/bootstrap:ro
       - rauthy-data:/app/data
-    ports:
-      - "127.0.0.1:8081:8080"
-    networks: [suite]
+    networks: [lobobase]
 
-  pocketbase:
+  # El panel maneja Docker: equivale a ser root en el servidor.
+  panel:
+    build: ./panel
+    restart: unless-stopped
+    init: true
+    environment:
+      RAUTHY_URL: http://rauthy:8080/auth/v1
+      RAUTHY_PUBLIC_URL: ${RAUTHY_PUBLIC_URL}
+      PANEL_PUBLIC_URL: ${PANEL_PUBLIC_URL}
+      APP_URL_TEMPLATE: ${APP_URL_TEMPLATE}
+      PANEL_ADMINS: ${PANEL_ADMINS}
+      PANEL_CLIENT_SECRET: ${PANEL_CLIENT_SECRET}
+      BOOTSTRAP_API_KEY_SECRET: ${BOOTSTRAP_API_KEY_SECRET}
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL}
+      APP_NETWORK: lobobase
+      APP_IMAGE: lobobase-app:latest
+      APP_FIRST_PORT: "8100"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [lobobase]
+
+  # Imagen de la que salen las apps. Solo se construye, nunca se arranca.
+  app-image:
+    image: lobobase-app:latest
+    profiles: [build]
     build:
       context: ./pocketbase
       args:
         PB_VERSION: "0.40.6"
-    restart: unless-stopped
-    volumes:
-      - pb-data:/pb/pb_data
-    ports:
-      - "127.0.0.1:8090:8090"
-    networks: [suite]
-
-  # Solo si el VPS NO tiene ya un reverse proxy en los puertos 80/443.
-  # Se activa con: docker compose --profile caddy up -d
-  caddy:
-    image: caddy:2-alpine
-    profiles: [caddy]
-    restart: unless-stopped
-    env_file: .env
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-    ports:
-      - "80:80"
-      - "443:443"
-    networks: [suite]
 
 networks:
-  suite:
+  lobobase:
+    name: lobobase
     ipam:
       config:
+        # Coincide con trusted_proxies de rauthy/config.toml
         - subnet: 172.31.250.0/24
 
 volumes:
   rauthy-data:
-  pb-data:
-  caddy-data:

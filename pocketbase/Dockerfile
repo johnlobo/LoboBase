@@ -12,5 +12,6 @@ RUN apk add --no-cache ca-certificates unzip wget \
  && adduser -D -u 10002 pb \
  && mkdir -p /pb/pb_data && chown pb /pb/pb_data
 USER pb
+COPY public /pb/pb_public
 EXPOSE 8090
 CMD ["/pb/pocketbase", "serve", "--http=0.0.0.0:8090", "--dir=/pb/pb_data"]

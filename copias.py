@@ -25,9 +25,10 @@ def docker(*args, **kw):
 
 def containers(project):
     """Contenedores del proyecto compose y apps creadas por el panel."""
-    ids = set()
-    for label in (f"com.docker.compose.project={project}", "suite.app"):
-        ids.update(docker("ps", "-aq", "--filter", f"label={label}").split())
+    ids = set(docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={project}").split())
+    # Las apps se reconocen por la red: así no se mezclan dos instalaciones en el mismo Docker.
+    network = "lobobase" if project == "lobobase" else f"{project}_default"
+    ids.update(docker("ps", "-aq", "--filter", "label=suite.app", "--filter", f"network={network}").split())
     return json.loads(docker("inspect", *sorted(ids))) if ids else []
 
 
@@ -74,7 +75,8 @@ def crear(args):
 
     apps = [{"container": name_of(c), "name": c["Config"]["Labels"]["suite.app"],
              "port": c["Config"]["Labels"]["suite.port"], "image": c["Config"]["Image"],
-             "network": c["HostConfig"]["NetworkMode"]}
+             "network": c["HostConfig"]["NetworkMode"],
+             "publish": bool(c["HostConfig"]["PortBindings"])}
             for c in found if "suite.app" in (c["Config"]["Labels"] or {})]
     env = args.entorno / ".env"
     if env.exists():  # sin sus claves de cifrado, los datos de Rauthy no sirven
@@ -129,8 +131,9 @@ def restaurar(args):
                    "find /data -mindepth 1 -delete && tar xzf - -C /data", stdin=data)
         app = apps.get(e["container"])
         if app and e["container"] not in current:  # la app se había borrado: se recrea
+            ports = ["-p", f"127.0.0.1:{app['port']}:8090"] if app.get("publish", True) else []
             docker("create", "--name", app["container"], "--restart", "unless-stopped",
-                   "--network", app["network"], "-p", f"127.0.0.1:{app['port']}:8090",
+                   "--network", app["network"], *ports,
                    "--label", f"suite.app={app['name']}", "--label", f"suite.port={app['port']}",
                    "-v", f"{e['volume']}:/pb/pb_data", app["image"])
     docker("start", *[e["container"] for e in entries])

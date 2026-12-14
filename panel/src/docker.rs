@@ -25,10 +25,11 @@ pub struct App {
     pub status: String,
 }
 
-/// Apps creadas por el panel, identificadas por sus etiquetas.
-pub async fn list_apps() -> Result<Vec<App>, String> {
+/// Apps de esta instalación: las etiquetadas por el panel y conectadas a su red.
+pub async fn list_apps(network: &str) -> Result<Vec<App>, String> {
+    let in_network = format!("network={network}");
     let out = docker(&[
-        "ps", "-a", "--filter", "label=suite.app",
+        "ps", "-a", "--filter", "label=suite.app", "--filter", &in_network,
         "--format", "{{.Label \"suite.app\"}}|{{.Label \"suite.port\"}}|{{.Status}}",
     ])
     .await?;

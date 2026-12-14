@@ -20,7 +20,6 @@ services:
         PB_VERSION: "0.40.6"
     volumes:
       - pb-data:/pb/pb_data
-      - ./public:/pb/pb_public:ro
     ports:
       - "127.0.0.1:8090:8090"
 
@@ -33,7 +32,7 @@ services:
       RAUTHY_URL: http://rauthy:8080/auth/v1
       RAUTHY_PUBLIC_URL: http://localhost:8081/auth/v1
       APP_NETWORK: suite-local_default
-      APP_IMAGE: suite-local-app:latest
+      APP_IMAGE: suite-local-pocketbase:latest
       APP_FIRST_PORT: "8100"
       PANEL_PUBLIC_URL: http://localhost:8095
       PANEL_ADMINS: admin@example.test

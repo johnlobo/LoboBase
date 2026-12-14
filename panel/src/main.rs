@@ -5,7 +5,7 @@ mod delete;
 mod docker;
 
 use axum::{
-    extract::{Form, Path, State},
+    extract::{Form, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -26,6 +26,8 @@ pub struct Config {
     pub pb_image: String,
     pub admin_email: String,
     pub first_port: u16,
+    /// Dirección pública de cada app, con `{name}`. Sin ella, puertos locales.
+    pub app_url_template: Option<String>,
     pub http: reqwest::Client,
     /// Las altas van de una en una para que no compitan por puertos ni nombres.
     pub lock: tokio::sync::Mutex<()>,
@@ -58,11 +60,13 @@ async fn main() {
             .build()
             .expect("cliente HTTP"),
         lock: Default::default(),
+        app_url_template: std::env::var("APP_URL_TEMPLATE").ok().filter(|t| t.contains("{name}")),
     });
     let app = Router::new()
         .route("/", get(index))
         .route("/apps", post(new_app))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
+        .route("/tls-ask", get(tls_ask))
         .route("/login", get(auth::login))
         .route("/callback", get(auth::callback))
         .route("/logout", post(logout))
@@ -70,6 +74,32 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.expect("puerto 8080");
     println!("panel escuchando en :8080");
     axum::serve(listener, app).await.expect("servidor");
+}
+
+impl Config {
+    pub fn app_url(&self, name: &str, port: u16) -> String {
+        match &self.app_url_template {
+            Some(t) => t.replace("{name}", name),
+            None => format!("http://localhost:{port}"),
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Ask {
+    domain: String,
+}
+
+/// Caddy pregunta aquí antes de pedir un certificado: solo para apps que existen.
+async fn tls_ask(State(cfg): State<Arc<Config>>, Query(ask): Query<Ask>) -> StatusCode {
+    let Ok(apps) = docker::list_apps(&cfg.network).await else {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    };
+    let exists = apps.iter().any(|a| {
+        let url = cfg.app_url(&a.name, a.port);
+        reqwest::Url::parse(&url).is_ok_and(|u| u.host_str() == Some(ask.domain.as_str()))
+    });
+    if exists { StatusCode::OK } else { StatusCode::NOT_FOUND }
 }
 
 pub fn escape(s: &str) -> String {
@@ -89,15 +119,15 @@ async fn index(State(cfg): State<Arc<Config>>, headers: HeaderMap) -> Response {
     let Some(session) = auth::session(&cfg, &headers) else {
         return Redirect::to("/login").into_response();
     };
-    let table = match docker::list_apps().await {
+    let table = match docker::list_apps(&cfg.network).await {
         Ok(apps) if apps.is_empty() => "<p>Todavía no hay apps.</p>".to_string(),
         Ok(apps) => {
             let rows: String = apps
                 .iter()
                 .map(|a| format!(
-                    "<tr><td>{n}<td><a href=\"http://localhost:{p}/\">localhost:{p}</a><td>{}\
+                    "<tr><td>{n}<td><a href=\"{u}/\">{u}</a><td>{}\
                      <td><a href=\"/apps/{n}/delete\">Borrar</a>",
-                    escape(&a.status), n = escape(&a.name), p = a.port
+                    escape(&a.status), n = escape(&a.name), u = escape(&cfg.app_url(&a.name, a.port))
                 ))
                 .collect();
             format!("<table><tr><th>App<th>Dirección<th>Estado<th>{rows}</table>")

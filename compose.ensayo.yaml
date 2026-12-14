@@ -1,0 +1,12 @@
+# Solo para ensayar en local: añade un Caddy como el del servidor, en el puerto 8880.
+services:
+  caddy:
+    image: caddy:2-alpine
+    volumes:
+      - ./ensayo/caddy/lobobase.caddy:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:8880:80"
+    networks:
+      lobobase:
+        # Las apps llaman a Rauthy por la red interna; el navegador, por Caddy.
+        aliases: [auth.lobobase.localhost]

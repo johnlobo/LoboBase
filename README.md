@@ -1,118 +1,96 @@
 # LoboBase
 
-Suite ligera tipo Firebase: identidad (Rauthy), datos (PocketBase) y un panel en Rust.
+Suite ligera tipo Firebase: identidad ([Rauthy](https://github.com/sebadob/rauthy)), datos
+([PocketBase](https://pocketbase.io), uno por app) y un panel en Rust que crea y borra apps.
 
-Objetivo: medir consumo, probar el login por OIDC y confirmar que las APIs sirven para un panel común.
-No toca tu Authentik.
+| Carpeta / fichero | Qué es |
+|---|---|
+| `panel/` | El panel |
+| `pocketbase/` | Imagen de las apps (lleva una página de prueba de login) |
+| `rauthy/` | Configuración de Rauthy, sin secretos |
+| `compose.yaml`, `setup.py` | Servidor |
+| `local/` | Pruebas en este equipo, en `localhost` |
+| `copias.py` | Copias de seguridad |
 
-## Requisitos
-- Dos subdominios apuntando al VPS, por ejemplo `auth.midominio.com` y `data.midominio.com`.
-- Docker con Compose, `openssl`, `curl` y `jq`.
-- HTTPS obligatorio (las passkeys no funcionan sin él).
+## Servidor (con Caddy en contenedor)
 
-## 1. Arrancar
-Copia esta carpeta al VPS y, dentro de ella:
+**1. DNS.** Registros A hacia el VPS: `auth.DOMINIO`, `panel.DOMINIO` y `*.apps.DOMINIO`.
 
-    chmod +x setup.sh check-api.sh
-    ./setup.sh auth.midominio.com data.midominio.com yo@midominio.com
+**2. Código.** En tu equipo (PowerShell), desde esta carpeta:
 
-Si los puertos 80/443 están libres:
+    git archive --format=tar.gz -o lobobase.tar.gz HEAD
+    scp lobobase.tar.gz usuario@vps:
 
-    docker compose --profile caddy up -d --build
+En el VPS:
 
-Si ya tienes un reverse proxy, usa `docker compose up -d --build` y apunta:
-- `auth.midominio.com` → `127.0.0.1:8081`
-- `data.midominio.com` → `127.0.0.1:8090`
+    mkdir lobobase && tar xzf lobobase.tar.gz -C lobobase && cd lobobase
 
-El proxy debe enviar `X-Forwarded-For` y `X-Forwarded-Proto`. Si el proxy es un contenedor,
-conéctalo a la red `lobobase_suite` y apunta a `rauthy:8080` y `pocketbase:8090`.
+**3. Arrancar** (necesita Docker con Compose y `python3`):
 
-## 2. Primer acceso
-**Rauthy.** La contraseña inicial sale una sola vez en los logs:
+    python3 setup.py DOMINIO tu@correo.com
+    docker compose --profile build build
+    docker compose up -d
 
-    docker compose logs rauthy | grep -i -A2 password
+**4. Caddy.** En el `compose` de tu Caddy, añade la red y el fichero:
 
-Entra en `https://auth.midominio.com/auth/v1/admin`. Te pedirá registrar una passkey.
+    services:
+      caddy:
+        networks: [default, lobobase]     # conserva las que ya tenga
+        volumes:
+          - /ruta/a/lobobase/caddy/lobobase.caddy:/etc/caddy/lobobase.caddy:ro
+    networks:
+      lobobase:
+        external: true
 
-**PocketBase.** Crea el superusuario (usa una contraseña larga):
+En tu `Caddyfile`, arriba del todo, el contenido de `caddy/global.caddy` (si ya tienes un bloque
+global `{ }`, mete `on_demand_tls` dentro), y en cualquier otra parte:
 
-    docker compose exec pocketbase /pb/pocketbase superuser upsert yo@midominio.com 'CONTRASEÑA' --dir=/pb/pb_data
+    import /etc/caddy/lobobase.caddy
 
-El comando queda en el historial de la shell; cambia luego la contraseña desde el panel
-(`https://data.midominio.com/_/`).
+Recrea Caddy con `docker compose up -d`.
 
-## 3. Login de PocketBase con Rauthy
-En Rauthy, *Clients → New*:
-- ID: `pocketbase-test`, tipo *confidential*, PKCE `S256`.
-- Redirect URI: `https://data.midominio.com/api/oauth2-redirect`
-- Copia el secreto.
+**5. Primer acceso.** La contraseña inicial sale una sola vez en los logs:
 
-En PocketBase, colección `users` → engranaje → *Options* → *OAuth2* → añadir proveedor **OIDC**:
-- Client ID `pocketbase-test` y el secreto.
-- Auth URL: `https://auth.midominio.com/auth/v1/oidc/authorize`
-- Token URL: `https://auth.midominio.com/auth/v1/oidc/token`
-- User info URL: `https://auth.midominio.com/auth/v1/oidc/userinfo`
+    docker compose logs rauthy | grep -A4 -i 'first-time'
 
-## 4. Probar las APIs
-En Rauthy, *API Keys → New Key*, con caducidad corta y solo estos permisos:
-`Users: read`, `Clients: read`, `Groups: read, create, delete`. Genera el secreto y ejecuta:
+Entra en `https://auth.DOMINIO/auth/v1/account`, cámbiala y **registra una passkey** (el panel
+la exige). Después entra en `https://panel.DOMINIO`.
 
-    ./check-api.sh
+### Antes de poner datos reales
+- El panel maneja Docker: equivale a ser root en el servidor.
+- El administrador de cada app (`/_/`) queda accesible desde internet; usa contraseñas largas.
+- Sin SMTP, Rauthy no puede invitar usuarios ni recuperar contraseñas (añade `SMTP_URL`,
+  `SMTP_USERNAME`, `SMTP_PASSWORD` y `SMTP_FROM` al `.env`).
+- Las copias no son automáticas.
 
-## 5. Medir consumo
+## Copias de seguridad
 
-    docker stats --no-stream
+    python3 copias.py --entorno . --proyecto lobobase crear      # servidor
+    python copias.py crear                                       # local
+    python copias.py listar
+    python copias.py restaurar <copia> [--solo suite-app-X]
 
-Míralo en reposo y justo después de varios logins (el cifrado de contraseñas usa memoria a ráfagas).
+En el servidor, `listar` y `restaurar` llevan las mismas opciones `--entorno` y `--proyecto`.
+Se guardan en `backups/`. Cada copia para los servicios unos segundos. Van **sin cifrar** e
+incluyen las claves; llévalas fuera del servidor. Si borraste una app desde el panel, restaura
+su contenedor y el de Rauthy (los usuarios vuelven al momento de la copia).
 
-## Desmontar
-`docker compose --profile caddy down` conserva los datos; añadiendo `-v` se borran.
+## Local
 
-## Verificado y sin verificar
-La variante `local/` se ha probado: ambas APIs, el login OIDC y el arranque sin SMTP.
-La configuración del VPS (dominios, HTTPS, proxy y `check-api.sh`) no se ha arrancado todavía.
-
-## Variante local (localhost)
-En `local/`, solo para pruebas en este equipo:
+Desde `local/`:
 
     python setup.py
+    docker compose build pocketbase
     docker compose up -d --build
     docker compose exec pocketbase /pb/pocketbase superuser upsert <PB_ADMIN_EMAIL> <PB_ADMIN_PASSWORD> --dir=/pb/pb_data
     python probe.py
 
-Login de prueba en http://localhost:8090/ . Los usuarios y contraseñas de prueba están en `local/.env`.
+Panel en http://localhost:8095/ ; usuario y contraseña de prueba en `local/.env`.
 
-## Panel (Rust, en `panel/`)
-Con la variante local arrancada: http://localhost:8095/ . Se entra con un usuario de Rauthy cuyo
-correo esté en `PANEL_ADMINS` (en `local/compose.yaml`).
-Antes de arrancarlo por primera vez, crea la imagen de las apps desde `local/`:
+## Ensayo del servidor en local
 
-    docker compose build pocketbase
-    docker build -t suite-local-app:latest -f app.Dockerfile .
+    python setup.py lobobase.localhost admin@example.test --ensayo
+    docker compose --env-file ensayo/.env -f compose.yaml -f compose.ensayo.yaml -p lobobase --profile build build
+    docker compose --env-file ensayo/.env -f compose.yaml -f compose.ensayo.yaml -p lobobase up -d
 
-«Crear app» registra un cliente en Rauthy, levanta un PocketBase (puertos 8100 en adelante) y
-configura el login. Si algo falla, deshace lo creado.
-
-El panel maneja Docker, que equivale a ser root: no lo expongas. Falta, antes del VPS:
-dominios en lugar de `localhost`.
-
-«Borrar» elimina la app, sus datos y su cliente en Rauthy; pide escribir el nombre.
-
-`docker compose down` no para las apps creadas; se quitan con `docker rm -f suite-app-<nombre>`.
-
-## Copias de seguridad
-
-    python copias.py crear
-    python copias.py listar
-    python copias.py restaurar <copia>                       # todo
-    python copias.py restaurar <copia> --solo suite-app-X    # solo una app
-
-Se guardan en `backups/` (fuera de git). Cada copia para los servicios unos segundos.
-En el VPS: `python3 copias.py --entorno . --proyecto lobobase crear`.
-
-Ten en cuenta:
-- Van **sin cifrar** e incluyen las claves de Rauthy y todos los datos.
-- Una copia en el mismo disco no protege de perder el servidor: llévala a otro sitio.
-- No son automáticas ni se borran las antiguas.
-- Si borraste una app desde el panel, restaura su contenedor **y** `suite-local-rauthy-1`
-  (los usuarios de Rauthy vuelven al momento de la copia).
+Panel en http://panel.lobobase.localhost:8880/ . Va sin HTTPS ni segundo factor.

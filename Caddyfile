@@ -1,7 +1,0 @@
-{$AUTH_DOMAIN} {
-	reverse_proxy rauthy:8080
-}
-
-{$DATA_DOMAIN} {
-	reverse_proxy pocketbase:8090
-}

@@ -32,7 +32,7 @@ pub fn random_hex(bytes: usize) -> String {
 }
 
 pub async fn create_app(cfg: &Config, name: &str) -> Result<Created, String> {
-    let apps = list_apps().await?;
+    let apps = list_apps(&cfg.network).await?;
     if apps.iter().any(|a| a.name == name) {
         return Err(format!("La app «{name}» ya existe"));
     }
@@ -52,7 +52,7 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
     let client_id = format!("app-{name}");
     let container = format!("suite-app-{name}");
     let volume = format!("{container}-data");
-    let url = format!("http://localhost:{port}");
+    let url = cfg.app_url(name, port);
     let redirects = [format!("{url}/"), format!("{url}/api/oauth2-redirect")];
 
     // 1. Cliente OIDC en Rauthy
@@ -86,16 +86,20 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
     done.volume = true;
 
     // `create` y `start` separados: si el puerto está ocupado, el contenedor ya consta.
-    docker(&[
+    let publish = format!("127.0.0.1:{port}:8090");
+    let labels = [format!("suite.app={name}"), format!("suite.port={port}")];
+    let mount = format!("{volume}:/pb/pb_data");
+    let mut args = vec![
         "create", "--name", &container, "--restart", "unless-stopped",
         "--network", &cfg.network,
-        "-p", &format!("127.0.0.1:{port}:8090"),
-        "--label", &format!("suite.app={name}"),
-        "--label", &format!("suite.port={port}"),
-        "-v", &format!("{volume}:/pb/pb_data"),
-        &cfg.pb_image,
-    ])
-    .await?;
+        "--label", &labels[0], "--label", &labels[1], "-v", &mount,
+    ];
+    // Con dominio propio las apps solo se ven a través del proxy.
+    if cfg.app_url_template.is_none() {
+        args.extend(["-p", &publish]);
+    }
+    args.push(&cfg.pb_image);
+    docker(&args).await?;
     done.container = true;
     docker(&["start", &container]).await?;
 

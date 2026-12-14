@@ -9,5 +9,5 @@ port_http = 8080
 proxy_mode = true
 # Red fija del compose. Si el proxy llega desde otra red, añádela aquí.
 trusted_proxies = ["172.31.250.0/24"]
-# Documentación de la API en /auth/v1/docs (solo con sesión de admin).
-swagger_ui_enable = true
+# La documentación de la API queda desactivada en el servidor.
+swagger_ui_enable = false
