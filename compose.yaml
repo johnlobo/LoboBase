@@ -10,6 +10,8 @@ services:
       - ./rauthy/config.toml:/app/config.toml:ro
       - ${BOOTSTRAP_PATH:-./bootstrap}:/app/bootstrap:ro
       - rauthy-data:/app/data
+    mem_limit: 512m
+    pids_limit: 200
     networks: [lobobase]
 
   # El panel maneja Docker: equivale a ser root en el servidor.
@@ -31,6 +33,8 @@ services:
       APP_FIRST_PORT: "8100"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 128m
+    pids_limit: 100
     networks: [lobobase]
 
   # Imagen de la que salen las apps. Solo se construye, nunca se arranca.

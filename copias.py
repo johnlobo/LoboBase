@@ -133,6 +133,7 @@ def restaurar(args):
         if app and e["container"] not in current:  # la app se había borrado: se recrea
             ports = ["-p", f"127.0.0.1:{app['port']}:8090"] if app.get("publish", True) else []
             docker("create", "--name", app["container"], "--restart", "unless-stopped",
+                   "--memory", "256m", "--pids-limit", "200",
                    "--network", app["network"], *ports,
                    "--label", f"suite.app={app['name']}", "--label", f"suite.port={app['port']}",
                    "-v", f"{e['volume']}:/pb/pb_data", app["image"])

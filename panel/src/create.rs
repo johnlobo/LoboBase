@@ -91,6 +91,7 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
     let mount = format!("{volume}:/pb/pb_data");
     let mut args = vec![
         "create", "--name", &container, "--restart", "unless-stopped",
+        "--memory", "256m", "--pids-limit", "200",
         "--network", &cfg.network,
         "--label", &labels[0], "--label", &labels[1], "-v", &mount,
     ];
