@@ -55,7 +55,9 @@ def crear(args):
         sys.exit("No hay nada que copiar")
     dest = args.destino / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     partial = dest.with_name(dest.name + ".incompleta")
-    partial.mkdir(parents=True)
+    args.destino.mkdir(parents=True, exist_ok=True)
+    args.destino.chmod(0o700)  # las copias llevan secretos
+    partial.mkdir()
 
     running = [name_of(c) for c in found if c["State"]["Running"]]
     entries = []
@@ -87,6 +89,11 @@ def crear(args):
     print(f"Copia creada: {dest}")
     for e in entries:
         print(f"  {e['volume']:32} {e['size'] / 1024:10.1f} KB")
+    if args.conservar:  # solo tras una copia correcta, y solo carpetas que sean copias completas
+        complete = sorted(m.parent for m in args.destino.glob("????????-??????/manifiesto.json"))
+        for old in complete[:-args.conservar]:
+            shutil.rmtree(old)
+            print(f"Borrada la antigua: {old.name}")
 
 
 def listar(args):
@@ -150,7 +157,9 @@ def main():
     p.add_argument("--proyecto", default="suite-local", help="nombre del proyecto compose")
     p.add_argument("--destino", type=pathlib.Path, default=ROOT / "backups")
     sub = p.add_subparsers(dest="orden", required=True)
-    sub.add_parser("crear").set_defaults(run=crear)
+    c = sub.add_parser("crear")
+    c.add_argument("--conservar", type=int, default=0, help="deja solo las N últimas copias")
+    c.set_defaults(run=crear)
     sub.add_parser("listar").set_defaults(run=listar)
     r = sub.add_parser("restaurar")
     r.add_argument("copia")

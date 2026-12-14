@@ -72,7 +72,12 @@ la exige). Después entra en `https://panel.DOMINIO`.
 
 En el servidor, `listar` y `restaurar` llevan las mismas opciones `--entorno` y `--proyecto`.
 Se guardan en `backups/`. Cada copia para los servicios unos segundos. Van **sin cifrar** e
-incluyen las claves; llévalas fuera del servidor. Si borraste una app desde el panel, restaura
+incluyen las claves; llévalas fuera del servidor.
+
+Diaria, conservando 7 (con `crontab -e` en el servidor):
+
+    30 3 * * * cd $HOME/docker/lobobase && /usr/bin/python3 copias.py --entorno . --proyecto lobobase crear --conservar 7 >> copias.log 2>&1
+ Si borraste una app desde el panel, restaura
 su contenedor y el de Rauthy (los usuarios vuelven al momento de la copia).
 
 ## Local
