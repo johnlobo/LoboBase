@@ -1,0 +1,51 @@
+name: lobobase
+
+services:
+  rauthy:
+    image: ghcr.io/sebadob/rauthy:0.38.3
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./rauthy/config.toml:/app/config.toml:ro
+      - rauthy-data:/app/data
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks: [suite]
+
+  pocketbase:
+    build:
+      context: ./pocketbase
+      args:
+        PB_VERSION: "0.40.6"
+    restart: unless-stopped
+    volumes:
+      - pb-data:/pb/pb_data
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks: [suite]
+
+  # Solo si el VPS NO tiene ya un reverse proxy en los puertos 80/443.
+  # Se activa con: docker compose --profile caddy up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    ports:
+      - "80:80"
+      - "443:443"
+    networks: [suite]
+
+networks:
+  suite:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+
+volumes:
+  rauthy-data:
+  pb-data:
+  caddy-data:

@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Prueba de login</title>
+<h1>Prueba de login: PocketBase + Rauthy</h1>
+<button id="go">Entrar con Rauthy</button>
+<pre id="out"></pre>
+<script>
+const redirect = location.origin + "/";
+const out = (t) => (document.getElementById("out").textContent = t);
+const api = async (path, body) => {
+  const r = await fetch("/api/collections/users/" + path, body && {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(JSON.stringify(j));
+  return j;
+};
+document.getElementById("go").onclick = async () => {
+  const p = (await api("auth-methods")).oauth2.providers[0];
+  sessionStorage.oauth = JSON.stringify(p);
+  location.href = p.authURL + encodeURIComponent(redirect);
+};
+const q = new URLSearchParams(location.search);
+if (q.get("code")) (async () => {
+  const p = JSON.parse(sessionStorage.oauth || "{}");
+  history.replaceState(null, "", "/");
+  if (q.get("state") !== p.state) return out("El state no coincide");
+  const a = await api("auth-with-oauth2", {
+    provider: p.name, code: q.get("code"), codeVerifier: p.codeVerifier, redirectURL: redirect });
+  out("Sesión iniciada como " + a.record.email);
+})().catch((e) => out(e.message));
+</script>

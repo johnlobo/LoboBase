@@ -1,0 +1,4 @@
+.env
+**/bootstrap/
+target/
+__pycache__/
