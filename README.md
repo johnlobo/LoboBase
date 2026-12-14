@@ -99,3 +99,20 @@ dominios en lugar de `localhost`.
 «Borrar» elimina la app, sus datos y su cliente en Rauthy; pide escribir el nombre.
 
 `docker compose down` no para las apps creadas; se quitan con `docker rm -f suite-app-<nombre>`.
+
+## Copias de seguridad
+
+    python copias.py crear
+    python copias.py listar
+    python copias.py restaurar <copia>                       # todo
+    python copias.py restaurar <copia> --solo suite-app-X    # solo una app
+
+Se guardan en `backups/` (fuera de git). Cada copia para los servicios unos segundos.
+En el VPS: `python3 copias.py --entorno . --proyecto lobobase crear`.
+
+Ten en cuenta:
+- Van **sin cifrar** e incluyen las claves de Rauthy y todos los datos.
+- Una copia en el mismo disco no protege de perder el servidor: llévala a otro sitio.
+- No son automáticas ni se borran las antiguas.
+- Si borraste una app desde el panel, restaura su contenedor **y** `suite-local-rauthy-1`
+  (los usuarios de Rauthy vuelven al momento de la copia).

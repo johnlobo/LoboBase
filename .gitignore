@@ -2,3 +2,4 @@
 **/bootstrap/
 target/
 __pycache__/
+backups/
