@@ -3,6 +3,7 @@ mod auth;
 mod create;
 mod delete;
 mod docker;
+mod views;
 
 use axum::{
     extract::{Form, Path, Query, State},
@@ -12,6 +13,7 @@ use axum::{
     Router,
 };
 use std::{sync::Arc, time::Duration};
+pub use views::page;
 
 pub struct Config {
     pub rauthy_url: String,
@@ -106,47 +108,12 @@ pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-pub fn page(body: &str) -> Html<String> {
-    Html(format!(
-        "<!doctype html><html lang=es><meta charset=utf-8><title>LoboBase</title>\
-         <style>body{{font:16px system-ui;max-width:40rem;margin:2rem auto;padding:0 1rem}}\
-         td,th{{text-align:left;padding:.3rem 1rem .3rem 0}}label{{display:block;margin:.6rem 0}}</style>\
-         <h1>LoboBase</h1>{body}</html>"
-    ))
-}
-
 async fn index(State(cfg): State<Arc<Config>>, headers: HeaderMap) -> Response {
     let Some(session) = auth::session(&cfg, &headers) else {
         return Redirect::to("/login").into_response();
     };
-    let table = match docker::list_apps(&cfg.network).await {
-        Ok(apps) if apps.is_empty() => "<p>Todavía no hay apps.</p>".to_string(),
-        Ok(apps) => {
-            let rows: String = apps
-                .iter()
-                .map(|a| format!(
-                    "<tr><td>{n}<td><a href=\"{u}/\">{u}</a><td>{}\
-                     <td><a href=\"/apps/{n}/delete\">Borrar</a>",
-                    escape(&a.status), n = escape(&a.name), u = escape(&cfg.app_url(&a.name, a.port))
-                ))
-                .collect();
-            format!("<table><tr><th>App<th>Dirección<th>Estado<th>{rows}</table>")
-        }
-        Err(e) => format!("<p>{}</p>", escape(&e)),
-    };
-    page(&format!(
-        "{table}<h2>Crear app</h2><form method=post action=/apps>\
-         <label>Nombre <input name=name required autocapitalize=none pattern=\"[A-Za-z][A-Za-z0-9\\-]{{1,29}}\" \
-         title=\"De 2 a 30 letras sin acentos, números o guiones; empieza por letra\"></label>\
-         <small>De 2 a 30 letras sin acentos, números o guiones, empezando por letra. Se guarda en minúsculas.</small>\
-         <input name=csrf type=hidden value={csrf}>\
-         <button>Crear</button></form>\
-         <form method=post action=/logout><input name=csrf type=hidden value={csrf}>\
-         <p>{email} <button>Salir</button></p></form>",
-        csrf = session.csrf,
-        email = escape(&session.email)
-    ))
-    .into_response()
+    let apps = docker::list_apps(&cfg.network).await;
+    views::index(&cfg, apps, &session.email, &session.csrf).into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -181,11 +148,11 @@ async fn confirm_delete(
     page(&format!(
         "<h2>Borrar {name}</h2>\
          <p>Se eliminan la app, <strong>todos sus datos y ficheros</strong> y su login en Rauthy. \
-         No se puede deshacer y no hay copia de seguridad.</p>\
+         No se puede deshacer; solo se recuperaría desde una copia de seguridad anterior.</p>\
          <form method=post action=/apps/{name}/delete>\
          <label>Escribe <code>{name}</code> para confirmar <input name=confirm required autocomplete=off></label>\
          <input name=csrf type=hidden value={csrf}>\
-         <button>Borrar definitivamente</button></form><p><a href=/>Cancelar</a></p>",
+         <p><button class=danger>Borrar definitivamente</button> <a href=/>Cancelar</a></p></form>",
         csrf = session.csrf
     ))
     .into_response()
@@ -259,10 +226,10 @@ async fn new_app(
         Ok(Ok(c)) => (
             StatusCode::OK,
             page(&format!(
-                "<p>App creada: <a href=\"{u}/\">{u}</a></p>\
+                "<p>App creada: <a href=\"{u}/\">{u}</a> · <a href=\"{u}/_/\">Datos</a></p>\
                  <p>Superusuario de PocketBase: <code>{}</code><br>\
-                 Contraseña (no se volverá a mostrar): <code>{}</code></p>{back}",
-                escape(&c.admin_email), c.admin_password, u = c.url
+                 Contraseña (no se volverá a mostrar): <code>{}</code></p><p>Para conectar tu web:</p>{}{back}",
+                escape(&c.admin_email), c.admin_password, views::snippet(&c.url), u = c.url
             )),
         ),
         Ok(Err(e)) => fail(StatusCode::BAD_GATEWAY, &e),
