@@ -27,7 +27,7 @@ En el VPS:
 
 **3. Arrancar** (necesita Docker con Compose y `python3`):
 
-    python3 setup.py DOMINIO tu@correo.com
+    python3 setup.py DOMINIO tu@correo.com      # admite --auth, --panel y --apps
     docker compose --profile build build
     docker compose up -d
 

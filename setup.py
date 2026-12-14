@@ -3,7 +3,8 @@
 
   python3 setup.py midominio.com yo@midominio.com
 
-Usará auth.DOMINIO, panel.DOMINIO y <app>.apps.DOMINIO.
+Por defecto usa auth.DOMINIO, panel.DOMINIO y <app>.apps.DOMINIO; los nombres se cambian con
+--auth, --panel y --apps (por ejemplo, --auth id si `auth` ya está ocupado).
 --ensayo: lo mismo en local, sin HTTPS ni segundo factor (nunca en un servidor).
 """
 import argparse, base64, json, pathlib, secrets
@@ -12,6 +13,9 @@ p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDes
 p.add_argument("dominio")
 p.add_argument("email", help="administrador de Rauthy y del panel")
 p.add_argument("--ensayo", action="store_true")
+p.add_argument("--auth", default="auth", help="subdominio del login")
+p.add_argument("--panel", default="panel", help="subdominio del panel")
+p.add_argument("--apps", default="apps", help="las apps serán <app>.APPS.DOMINIO")
 args = p.parse_args()
 
 root = pathlib.Path(__file__).resolve().parent
@@ -21,8 +25,9 @@ if (out / ".env").exists():
 
 domain, email = args.dominio.lower(), args.email.lower()
 scheme, port = ("http", ":8880") if args.ensayo else ("https", "")
-auth, panel = f"auth.{domain}{port}", f"panel.{domain}{port}"
-apps = f"apps.{domain}"
+auth_host, panel_host = f"{args.auth}.{domain}", f"{args.panel}.{domain}"
+auth, panel = auth_host + port, panel_host + port
+apps = f"{args.apps}.{domain}"
 
 key = {"name": "panel", "access": [
     {"group": "Clients", "access_rights": ["read", "create", "update", "delete"]},
@@ -32,8 +37,8 @@ enc_id, client_secret = secrets.token_hex(4), secrets.token_hex(32)
 env = {
     # Rauthy
     "PUB_URL": auth,
-    "RP_ID": f"auth.{domain}",
-    "RP_ORIGIN": f"{scheme}://auth.{domain}{port or ':443'}",
+    "RP_ID": auth_host,
+    "RP_ORIGIN": f"{scheme}://{auth_host}{port or ':443'}",
     "BOOTSTRAP_DIR": "/app/bootstrap",
     "BOOTSTRAP_ADMIN_EMAIL": email,
     "BOOTSTRAP_API_KEY": base64.b64encode(json.dumps(key).encode()).decode(),
@@ -59,11 +64,11 @@ if args.ensayo:
 site = "http://" if args.ensayo else ""
 tls_block = "" if args.ensayo else "\ttls {\n\t\ton_demand\n\t}\n"
 caddy = f"""# Generado por setup.py. Impórtalo desde tu Caddyfile.
-{site}auth.{domain} {{
+{site}{auth_host} {{
 \treverse_proxy rauthy:8080
 }}
 
-{site}panel.{domain} {{
+{site}{panel_host} {{
 \trespond /tls-ask 404
 \treverse_proxy panel:8080
 }}
