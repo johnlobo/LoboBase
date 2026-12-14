@@ -122,13 +122,18 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
 
     send(cfg.http.patch(format!("{api}/collections/users"))
         .header("Authorization", token)
-        .json(&json!({ "oauth2": { "enabled": true, "providers": [{
+        // Solo se entra con Rauthy: sin contraseña y sin registro público (PocketBase lo trae abierto).
+        .json(&json!({
+            "createRule": "@request.context = 'oauth2'",
+            "passwordAuth": { "enabled": false },
+            "oauth2": { "enabled": true, "providers": [{
             "name": "oidc", "displayName": "Rauthy", "pkce": true,
             "clientId": client_id, "clientSecret": client_secret,
             "authURL": format!("{}/oidc/authorize", cfg.rauthy_public),
             "tokenURL": format!("{}/oidc/token", cfg.rauthy_url),
             "userInfoURL": format!("{}/oidc/userinfo", cfg.rauthy_url),
-        }]}})))
+        }]}
+        })))
     .await?;
 
     Ok(Created { url, admin_email: cfg.admin_email.clone(), admin_password })
