@@ -99,3 +99,7 @@ Panel en http://localhost:8095/ ; usuario y contraseña de prueba en `local/.env
     docker compose --env-file ensayo/.env -f compose.yaml -f compose.ensayo.yaml -p lobobase up -d
 
 Panel en http://panel.lobobase.localhost:8880/ . Va sin HTTPS ni segundo factor.
+
+## Licencia
+
+[MIT](LICENSE). Rauthy (Apache-2.0) y PocketBase (MIT) tienen las suyas.
