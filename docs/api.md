@@ -1,6 +1,7 @@
 # API de gestión
 
-Configura una app existente desde tu proyecto o desde una IA. La API está en el dominio del
+Configura una app existente desde tu proyecto o desde una IA. Para el flujo de trabajo paso a paso,
+ver la [guía práctica](api-guia.md); esta página es la referencia. La API está en el dominio del
 panel, bajo `/api/v1`, y responde en JSON. No aloja webs ni funciones y no permite crear, borrar,
 parar ni arrancar aplicaciones.
 
