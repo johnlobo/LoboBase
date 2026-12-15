@@ -1,0 +1,50 @@
+name: Release - imágenes Docker y despliegue
+
+# Cada release publicada construye y sube a ghcr.io:
+#   johnlobo/lobobase-panel:<tag> y :latest   (el panel)
+#   johnlobo/lobobase-app:<tag> y :latest     (imagen de la que salen las apps)
+# y despliega el panel en el servidor.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir y publicar las imágenes
+        run: |
+          OWNER=ghcr.io/$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          TAG=${{ github.event.release.tag_name }}
+          LABEL="--label org.opencontainers.image.version=$TAG --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}"
+          docker build $LABEL -t $OWNER/lobobase-panel:$TAG -t $OWNER/lobobase-panel:latest panel
+          docker build $LABEL --build-arg PB_VERSION="$(sed -n 's/.*PB_VERSION: "\(.*\)"/\1/p' compose.yaml)" \
+            -t $OWNER/lobobase-app:$TAG -t $OWNER/lobobase-app:latest pocketbase
+          for i in lobobase-panel lobobase-app; do
+            docker push $OWNER/$i:$TAG
+            docker push $OWNER/$i:latest
+          done
+
+      # La clave del servidor tiene un comando forzado (deploy-app lobobase):
+      # el script de aquí se ignora; el servidor siempre hace lo mismo.
+      - name: Desplegar en el servidor
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          port: ${{ secrets.SSH_PORT }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: deploy
