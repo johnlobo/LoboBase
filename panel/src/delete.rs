@@ -5,7 +5,11 @@ use reqwest::Method;
 
 pub async fn delete_app(cfg: &Config, name: &str) -> Result<(), String> {
     // Solo se borra lo que el panel reconoce como app suya.
-    if !list_apps(&cfg.network).await?.iter().any(|a| a.name == name) {
+    if !list_apps(&cfg.network)
+        .await?
+        .iter()
+        .any(|a| a.name == name)
+    {
         return Err(format!("La app «{name}» no existe"));
     }
     // Revoca antes de cualquier eliminación, también si la operación queda a medias.

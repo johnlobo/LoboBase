@@ -26,8 +26,15 @@ jobs:
           docker compose up -d
       - name: Peticiones reales y login del panel
         run: python3 tests/integration.py
+      - name: Diagnóstico sin secretos
+        if: failure()
+        run: |
+          if [ -f local/.env ]; then
+            docker compose -f local/compose.yaml ps -a
+            docker compose -f local/compose.yaml logs panel
+          fi
       - name: Limpiar solo los recursos de estas pruebas
         if: always()
         run: |
           python3 tests/integration.py --cleanup
-          docker compose -f local/compose.yaml down -v
+          if [ -f local/.env ]; then docker compose -f local/compose.yaml down -v; fi

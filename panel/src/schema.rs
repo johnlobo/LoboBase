@@ -3,26 +3,58 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 pub fn protected(c: &Value) -> bool {
-    c["system"] == true || ["id", "name"].iter().any(|k| c[*k].as_str().is_some_and(|s| s.starts_with('_') || s == "users"))
+    c["system"] == true
+        || ["id", "name"].iter().any(|k| {
+            c[*k]
+                .as_str()
+                .is_some_and(|s| s.starts_with('_') || s.eq_ignore_ascii_case("users"))
+        })
 }
-
 
 /// Las colecciones auth propias pueden existir, pero nunca devolvemos sus secretos de tokens/OAuth.
 pub fn exportable(mut collection: Value) -> Value {
     if collection["type"] == "auth" {
         if let Some(object) = collection.as_object_mut() {
-            object.retain(|key, _| ["id", "name", "type", "fields", "indexes", "listRule", "viewRule", "createRule", "updateRule", "deleteRule", "created", "updated", "system"].contains(&key.as_str()));
+            object.retain(|key, _| {
+                [
+                    "id",
+                    "name",
+                    "type",
+                    "fields",
+                    "indexes",
+                    "listRule",
+                    "viewRule",
+                    "createRule",
+                    "updateRule",
+                    "deleteRule",
+                    "created",
+                    "updated",
+                    "system",
+                ]
+                .contains(&key.as_str())
+            });
         }
     }
     collection
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, &'static str> {
-    v[key].as_str().filter(|s| !s.is_empty()).ok_or("Cada colección y campo necesita id, nombre y tipo")
+fn same_name(value: &Value, name: &str) -> bool {
+    value["name"]
+        .as_str()
+        .is_some_and(|s| s.eq_ignore_ascii_case(name))
 }
 
-pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, String> {
-    let collections = input.as_array().ok_or("El esquema debe ser un array de colecciones")?;
+fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, &'static str> {
+    v[key]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("Cada colección y campo necesita id, nombre y tipo")
+}
+
+pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, &'static str> {
+    let collections = input
+        .as_array()
+        .ok_or("El esquema debe ser un array de colecciones")?;
     if collections.is_empty() || collections.len() > 200 {
         return Err("El esquema debe contener entre 1 y 200 colecciones".into());
     }
@@ -31,44 +63,61 @@ pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, String>
     let mut warnings = Vec::new();
     for c in collections {
         let (id, name, kind) = (text(c, "id")?, text(c, "name")?, text(c, "type")?);
-        if protected(c) || current.iter().any(|old| protected(old) && (old["id"] == id || old["name"] == name)) {
+        if protected(c)
+            || current
+                .iter()
+                .any(|old| protected(old) && (old["id"] == id || same_name(old, name)))
+        {
             return Err("No se pueden modificar users ni las colecciones de sistema".into());
         }
         // Los secretos de configuración no forman parte del esquema exportable.
         if !["base", "view", "auth"].contains(&kind) {
             return Err("Tipo de colección no válido".into());
         }
-        if !ids.insert(id) || !names.insert(name) {
+        if !ids.insert(id) || !names.insert(name.to_ascii_lowercase()) {
             return Err("Hay identificadores o nombres de colección duplicados".into());
         }
         let old = current.iter().find(|old| old["id"] == id);
-        if current.iter().any(|old| old["name"] == name && old["id"] != id)
-            || old.is_some_and(|old| old["type"] != kind) {
+        if current
+            .iter()
+            .any(|old| same_name(old, name) && old["id"] != id)
+            || old.is_some_and(|old| old["type"] != kind)
+        {
             return Err("No se puede cambiar el id de una colección existente ni su tipo".into());
         }
-        let fields = c["fields"].as_array().ok_or("Cada colección necesita un array fields")?;
+        let fields = c["fields"]
+            .as_array()
+            .ok_or("Cada colección necesita un array fields")?;
         let mut field_ids = HashSet::new();
         let mut field_names = HashSet::new();
         for f in fields {
             let (fid, fname, ftype) = (text(f, "id")?, text(f, "name")?, text(f, "type")?);
-            if !field_ids.insert(fid) || !field_names.insert(fname) {
+            if !field_ids.insert(fid) || !field_names.insert(fname.to_ascii_lowercase()) {
                 return Err("Hay identificadores o nombres de campo duplicados".into());
             }
             if let Some(old_fields) = old.and_then(|c| c["fields"].as_array()) {
                 if old_fields.iter().any(|prev| {
-                    (prev["name"] == fname && (prev["id"] != fid || prev["type"] != ftype))
+                    (same_name(prev, fname) && (prev["id"] != fid || prev["type"] != ftype))
                         || (prev["id"] == fid && prev["type"] != ftype)
                 }) {
                     return Err("No se puede cambiar el id o tipo de un campo existente".into());
                 }
             }
         }
-        for rule in ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"] {
+        for rule in [
+            "listRule",
+            "viewRule",
+            "createRule",
+            "updateRule",
+            "deleteRule",
+        ] {
             if !c[rule].is_null() && !c[rule].is_string() {
                 return Err("Las reglas deben ser texto o null".into());
             }
             if c[rule] == "" {
-                warnings.push(format!("{name}.{rule}: regla vacía; acceso abierto a internet"));
+                warnings.push(format!(
+                    "{name}.{rule}: regla vacía; acceso abierto a internet"
+                ));
             }
         }
     }
@@ -79,28 +128,85 @@ pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, String>
 mod tests {
     use super::*;
     use serde_json::json;
-    fn collection() -> Value { json!({"id":"pbc_notas", "name":"notas", "type":"base", "fields":[{"id":"f_texto", "name":"texto", "type":"text"}]}) }
+    fn collection() -> Value {
+        json!({"id":"pbc_notas", "name":"notas", "type":"base", "fields":[{"id":"f_texto", "name":"texto", "type":"text"}]})
+    }
     #[test]
     fn rechazos_de_esquema() {
         let old = collection();
         let mut cases = vec![json!({}), json!([])];
-        for (key, value) in [("name", json!("users")), ("id", json!("_pb_users_auth_")), ("name", json!("_privada")), ("id", json!("_privada")), ("id", Value::Null), ("system", json!(true)), ("type", json!("invalido")), ("type", json!("view")), ("id", json!("otro_id")), ("fields", Value::Null), ("listRule", json!(true))] {
-            let mut c = old.clone(); c[key] = value; cases.push(json!([c]));
+        for (key, value) in [
+            ("name", json!("users")),
+            ("name", json!("USERS")),
+            ("id", json!("_pb_users_auth_")),
+            ("name", json!("_privada")),
+            ("id", json!("_privada")),
+            ("id", Value::Null),
+            ("system", json!(true)),
+            ("type", json!("invalido")),
+            ("type", json!("view")),
+            ("id", json!("otro_id")),
+            ("fields", Value::Null),
+            ("listRule", json!(true)),
+        ] {
+            let mut c = old.clone();
+            c[key] = value;
+            cases.push(json!([c]));
         }
-        for (key, value) in [("id", Value::Null), ("id", json!("nuevo")), ("type", json!("number"))] {
-            let mut c = old.clone(); c["fields"][0][key] = value; cases.push(json!([c]));
+        for (key, value) in [
+            ("id", Value::Null),
+            ("id", json!("nuevo")),
+            ("type", json!("number")),
+        ] {
+            let mut c = old.clone();
+            c["fields"][0][key] = value;
+            cases.push(json!([c]));
         }
-        let mut renamed = old.clone(); renamed["fields"][0]["name"] = json!("renombrado"); renamed["fields"][0]["type"] = json!("number"); cases.push(json!([renamed]));
+        let mut renamed = old.clone();
+        renamed["fields"][0]["name"] = json!("renombrado");
+        renamed["fields"][0]["type"] = json!("number");
+        cases.push(json!([renamed]));
         cases.push(json!([old.clone(), old.clone()]));
-        let mut c = old.clone(); let field = c["fields"][0].clone(); c["fields"].as_array_mut().unwrap().push(field); cases.push(json!([c]));
-        for case in cases { assert!(validate(&case, &[old.clone()]).is_err(), "Aceptado: {case}"); }
-        let mut system = old.clone(); system["system"] = json!(true);
+        let mut c = old.clone();
+        let field = c["fields"][0].clone();
+        c["fields"].as_array_mut().unwrap().push(field);
+        cases.push(json!([c]));
+        for case in cases {
+            assert!(validate(&case, &[old.clone()]).is_err(), "Aceptado: {case}");
+        }
+        let mut system = old.clone();
+        system["system"] = json!(true);
         assert!(validate(&json!([old.clone()]), &[system]).is_err());
+    }
+    #[test]
+    fn no_exporta_secretos_auth() {
+        let mut c = collection();
+        c["type"] = json!("auth");
+        c["oauth2"] = json!({"providers": [{"clientSecret": "secreto-de-prueba"}]});
+        c["authToken"] = json!({"secret": "secreto-de-prueba"});
+        let exported = exportable(c);
+        assert_eq!(exported["name"], "notas");
+        assert!(!exported.to_string().contains("secreto-de-prueba"));
+    }
+    #[test]
+    fn nombres_sin_distinguir_mayusculas() {
+        let old = collection();
+        let mut c = old.clone();
+        c["fields"][0]["name"] = json!("TEXTO");
+        c["fields"][0]["id"] = json!("otro_id");
+        assert!(validate(&json!([c]), &[old.clone()]).is_err());
+        let mut c = old.clone();
+        c["name"] = json!("NOTAS");
+        c["id"] = json!("otro_id");
+        assert!(validate(&json!([c]), &[old]).is_err());
     }
     #[test]
     fn fusion_y_avisos() {
         let old = collection();
-        let mut c = old.clone(); c["fields"] = json!([]); c["listRule"] = json!(""); c["viewRule"] = json!("");
+        let mut c = old.clone();
+        c["fields"] = json!([]);
+        c["listRule"] = json!("");
+        c["viewRule"] = json!("");
         assert_eq!(validate(&json!([c]), &[old]).unwrap().len(), 2);
     }
 }

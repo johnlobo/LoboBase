@@ -207,7 +207,7 @@ def main():
         assert code == 200 and json.loads(raw)["texto"] == "otra colección"
 
         cases = [{}, [], [c, c]]
-        for field, value in [("name", "users"), ("id", "_pb_users_auth_"), ("name", "_privada"), ("id", "_privada"), ("id", None), ("id", "pbc_otroid"), ("system", True), ("type", "view"), ("fields", None), ("type", "invalido"), ("name", None), ("listRule", True)]:
+        for field, value in [("name", "users"), ("name", "USERS"), ("id", "_pb_users_auth_"), ("name", "_privada"), ("id", "_privada"), ("id", None), ("id", "pbc_otroid"), ("system", True), ("type", "view"), ("fields", None), ("type", "invalido"), ("name", None), ("listRule", True)]:
             invalid = copy.deepcopy(c); invalid[field] = value; cases.append([invalid])
         for field, value in [("id", None), ("id", "otro_campo"), ("type", "number")]:
             invalid = copy.deepcopy(c); invalid["fields"][0][field] = value; cases.append([invalid])
@@ -224,8 +224,19 @@ def main():
         # Las claves sobreviven al reinicio; el fichero no contiene su valor en claro.
         contents = docker("compose", "-f", str(ROOT / "local/compose.yaml"), "exec", "-T", "panel", "cat", "/data/gestion.json")
         assert all(key not in contents and hashlib.sha256(key.encode()).hexdigest() in contents for key in keys)
-        docker("compose", "-f", str(ROOT / "local/compose.yaml"), "restart", "panel")
+        # Simula una interrupción tras crear un superusuario: el diario debe limpiarlo al arrancar.
+        pending_email = "lobobase-" + secrets.token_hex(32) + "@gestion.invalid"
+        docker("compose", "-f", str(ROOT / "local/compose.yaml"), "stop", "panel")
+        docker("exec", resources[0]["id"], "/pb/pocketbase", "superuser", "upsert", pending_email, secrets.token_hex(32), "--dir=/pb/pb_data")
+        state = json.loads(contents)
+        state["pending"].append({"container_id": resources[0]["id"], "email": pending_email})
+        # El contenedor está parado; se escribe el diario a través de su volumen, sin claves en claro.
+        volume = "suite-local_panel-data"
+        write = subprocess.run(["docker", "run", "--rm", "-i", "-v", volume + ":/data", "alpine:3.22", "sh", "-c", "cat > /data/gestion.json"], input=json.dumps(state), capture_output=True, text=True)
+        assert write.returncode == 0
+        docker("compose", "-f", str(ROOT / "local/compose.yaml"), "start", "panel")
         time.sleep(3)
+        no_temporary()
         api("app", keys[0])
         # Nueva sesión web tras perder las sesiones en memoria al reiniciar.
         page.goto(PANEL)
