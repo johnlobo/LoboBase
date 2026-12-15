@@ -198,7 +198,7 @@ def main():
             return [{k: v for k, v in obj.items() if k not in ["created", "updated"]} for obj in values]
         assert stable(again) == stable(exported)
         # El rechazo ocurre antes de crear vistas que pudieran publicar datos internos.
-        for query in ['SELECT id FROM "_SuPeRuSeRs"', 'SELECT name AS id FROM [SQLITE_SCHEMA]']:
+        for query in ['SELECT id FROM "_SuPeRuSeRs"', 'SELECT id FROM `_collections`', 'SELECT name AS id FROM [SQLITE_SCHEMA]']:
             blocked = {"id": "pbc_bloqueada", "name": "vista_bloqueada", "type": "view", "viewQuery": query, "listRule": ""}
             api("schema", keys[0], "PUT", [blocked], 400)
             no_temporary()
@@ -212,7 +212,7 @@ def main():
         assert view_records["items"][0]["id"] == record["id"]
         assert view_records["items"][0]["texto"] == "dato conservado"
         api("schema", keys[0], "PUT", [view])
-        assert stable(api("schema", keys[0])) == stable(schema_with_view)
+        assert api("schema", keys[0]) == schema_with_view
         code, raw = request(pb_url + "/collections/vista/records", token=admin_token)
         assert code == 200 and json.loads(raw) == view_records
         no_temporary()
@@ -297,7 +297,12 @@ def main():
         # Limitador: al menos una petición debe recibir 429 sin detalles internos.
         codes = [request(PANEL + "/api/v1/app", token="Bearer " + "0" * 64)[0] for _ in range(65)]
         assert 429 in codes
-        print("OK: límite de intentos devuelve HTTP 429")
+        # Las claves desconocidas no consumen el presupuesto global de claves válidas.
+        # Supera 600 intentos tras el límite propio de desconocidas y comprueba una clave real.
+        for _ in range(600):
+            assert request(PANEL + "/api/v1/app", token="Bearer " + "0" * 64)[0] == 429
+        api("app", new)
+        print("OK: límite de desconocidas devuelve 429 sin bloquear una clave válida")
         browser.close()
     print("OK: pruebas de integración completadas")
 

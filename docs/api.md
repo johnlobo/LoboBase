@@ -6,7 +6,8 @@ parar ni arrancar aplicaciones.
 
 Para trabajar con registros, ficheros y login, sigue usando la API de PocketBase y
 [el manual de integración](integracion.md). **Poseer esta clave equivale a administrar esa app**:
-permite cambiar su esquema, sus reglas de acceso y su configuración de login. Puede permitir
+permite cambiar su esquema, sus reglas de acceso y, con ellas, sus datos, además de su configuración
+de login. Guárdala y compártela como una credencial de administración. Puede permitir
 exponer datos sensibles de esa app; no garantiza que sus secretos queden inaccesibles. Entrégala
 solo a personas o herramientas de confianza, úsala desde herramientas o servidores y nunca
 en el navegador de tu aplicación.
@@ -140,8 +141,10 @@ Los errores tienen la forma `{"error": "mensaje"}`, sin respuestas internas, cla
 | `502` | Fallo de Docker, PocketBase o Rauthy; puede quedar una limpieza pendiente |
 | `503` | No se pudo persistir el estado de gestión |
 
-Límites en memoria por ventanas de un minuto: 600 peticiones globales, 60 intentos con claves
-desconocidas compartidos y 60 peticiones por clave conocida. Se reinician con el panel y no
+Límites en memoria por ventanas de un minuto: 600 peticiones globales de claves conocidas,
+60 intentos con claves desconocidas compartidos y 60 peticiones por clave conocida. Los intentos
+con claves desconocidas, incluidos los rechazados con `429`, no consumen el contador global
+de las claves conocidas; su límite es independiente. Se reinician con el panel y no
 se confía en cabeceras de IP enviadas por el cliente. Todos los cambios usan el mismo candado
 que crear y borrar apps. Cada operación de cambio registra una línea con app, acción y resultado,
 sin cuerpos, claves, contraseñas ni detalles internos.

@@ -74,17 +74,18 @@ impl Window {
 }
 #[derive(Default)]
 pub struct Limits {
-    all: Window,
+    valid: Window,
     invalid: Window,
     keys: HashMap<String, Window>,
 }
 impl Limits {
     fn allow(&mut self, token: Option<&str>, known: bool) -> bool {
-        if !self.all.allow(600) {
-            return false;
-        }
+        // Los intentos desconocidos tienen su contador propio y no gastan el de claves válidas.
         if !known {
             return self.invalid.allow(60);
+        }
+        if !self.valid.allow(600) {
+            return false;
         }
         self.keys
             .retain(|_, window| window.start.elapsed() < Duration::from_secs(60));
@@ -454,6 +455,34 @@ mod tests {
         for s in ["", "a", "grupo\n", "<grupo>"] {
             assert!(!validate_group(&Some(s.into())));
         }
+    }
+    #[test]
+    fn claves_desconocidas_no_agotan_limite_valido() {
+        let mut limits = Limits::default();
+        for _ in 0..60 {
+            assert!(limits.allow(None, false));
+        }
+        // Ni siquiera los intentos rechazados consumen el cupo de claves válidas.
+        for _ in 0..1000 {
+            assert!(!limits.allow(None, false));
+        }
+        for i in 0..10 {
+            for _ in 0..60 {
+                assert!(limits.allow(Some(&format!("clave-{i}")), true));
+            }
+        }
+        assert!(!limits.allow(Some("otra-clave"), true));
+        assert!(!limits.allow(None, false));
+
+        // El contador de desconocidas tampoco depende del agotamiento del de válidas.
+        let mut limits = Limits::default();
+        for i in 0..10 {
+            for _ in 0..60 {
+                assert!(limits.allow(Some(&format!("clave-{i}")), true));
+            }
+        }
+        assert!(!limits.allow(Some("otra-clave"), true));
+        assert!(limits.allow(None, false));
     }
     #[test]
     fn limites() {
