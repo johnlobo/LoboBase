@@ -44,7 +44,9 @@ OIDC en las peticiones. El panel obtiene esos datos de su estado y de Docker, no
 Usa el formato de PocketBase 0.40.6 descrito en [datos con IA](datos-con-ia.md).
 Se importa siempre mediante `deleteMissing=false`: las colecciones y campos omitidos permanecen.
 La importación de PocketBase es transaccional. Enviar el mismo esquema dos veces conserva los
-datos y la estructura; PocketBase puede actualizar sus fechas de metadatos.
+datos y la estructura; PocketBase puede actualizar sus fechas de metadatos. Las vistas cuya
+definición enviada ya coincide con la actual no se reimportan, para conservar los identificadores
+de columnas que PocketBase regeneraría al guardarlas.
 
 Se exige:
 

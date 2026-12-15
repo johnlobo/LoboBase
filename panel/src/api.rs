@@ -241,11 +241,15 @@ async fn apply(
                 let current = pb::collections(&cfg, &session).await?;
                 let warnings = schema::validate(&input, &current)
                     .map_err(|message| Error(StatusCode::BAD_REQUEST, message))?;
+                let collections = schema::pending_imports(&input, &current);
+                if collections.is_empty() {
+                    return Ok(json!({"ok": true, "warnings": warnings}));
+                }
                 let response = cfg
                     .http
                     .put(format!("{}/collections/import", session.api))
                     .header("Authorization", &session.token)
-                    .json(&json!({"collections": input, "deleteMissing": false}))
+                    .json(&json!({"collections": collections, "deleteMissing": false}))
                     .send()
                     .await
                     .map_err(|_| Error::upstream())?;

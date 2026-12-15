@@ -135,6 +135,28 @@ pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, &'stati
     Ok(warnings)
 }
 
+/// PocketBase regenera los ids de columnas al guardar una vista, incluso sin cambios.
+/// Tras validar, omite solo las vistas cuyos valores enviados ya coinciden con los actuales.
+pub fn pending_imports(input: &Value, current: &[Value]) -> Vec<Value> {
+    input
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|collection| {
+            !(collection["type"] == "view"
+                && current.iter().any(|old| {
+                    old["id"] == collection["id"]
+                        && collection.as_object().is_some_and(|fields| {
+                            fields
+                                .iter()
+                                .all(|(key, value)| old.get(key) == Some(value))
+                        })
+                }))
+        })
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,6 +238,21 @@ mod tests {
             c["viewQuery"] = query;
             assert!(validate(&json!([c]), &[]).is_err());
         }
+    }
+    #[test]
+    fn no_reimporta_vistas_sin_cambios() {
+        let c = view();
+        let mut current = c.clone();
+        current["fields"] = collection()["fields"].clone();
+        assert!(pending_imports(&json!([c.clone()]), &[current.clone()]).is_empty());
+        assert!(pending_imports(&json!([current.clone()]), &[current.clone()]).is_empty());
+        let mut changed = c.clone();
+        changed["viewQuery"] = json!("SELECT id FROM notas");
+        assert_eq!(
+            pending_imports(&json!([c, changed.clone(), collection()]), &[current]),
+            vec![changed, collection()]
+        );
+        assert_eq!(pending_imports(&json!([view()]), &[]), vec![view()]);
     }
     #[test]
     fn otros_tipos_siguen_necesitando_fields() {
