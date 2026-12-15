@@ -22,11 +22,15 @@ otros al instalar, usa los tuyos. La instalación está en el [README](../README
 Entra con tu usuario de Rauthy. Exige **segundo factor** (passkey) y solo admite los correos de
 `PANEL_ADMINS`. Desde él puedes:
 
-- Ver las apps y si están en marcha o paradas.
+- Ver las apps en una tabla y si están en marcha o paradas. Buscar por nombre, filtrar por
+  estado, ordenar y recorrer el listado por páginas (15 apps por página).
 - **Crear** una app.
-- En cada app: **Datos** (administrador de PocketBase), **Probar login**, **Borrar** y
-  **Conectar tu web** (el código para empezar).
+- Abrir **Administrar** o pulsar el nombre de una app para ver su detalle: **Datos**
+  (administrador de PocketBase), **Probar login**, **Borrar**, conexión de tu web y
+  generación o revocación de la **clave de gestión**.
 - Ir a **Usuarios**, **Grupos** y **Clientes** en Rauthy.
+
+Sin JavaScript, el listado muestra todas las apps y los formularios siguen funcionando.
 
 La sesión del panel se pierde al reiniciarlo; basta con volver a entrar.
 

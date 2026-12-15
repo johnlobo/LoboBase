@@ -83,6 +83,7 @@ async fn main() {
         .route("/assets/favicon-32.png", get(branding::favicon_png))
         .route("/favicon.ico", get(branding::favicon_ico))
         .route("/apps", post(new_app))
+        .route("/apps/{name}", get(app_detail))
         .route("/apps/{name}/key", post(manage_key))
         .nest("/api/v1", api::secured(cfg.clone()))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
@@ -131,7 +132,32 @@ async fn index(State(cfg): State<Arc<Config>>, headers: HeaderMap) -> Response {
         return Redirect::to("/login").into_response();
     };
     let apps = docker::list_apps(&cfg.network).await;
-    views::index(&cfg, apps, &session.email, &session.csrf).into_response()
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        views::index(&cfg, apps, &session.email, &session.csrf),
+    ).into_response()
+}
+
+/// Vista de detalle: usa la misma sesión y el mismo inventario del listado.
+async fn app_detail(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Response {
+    let Some(session) = auth::session(&cfg, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    if !create::valid_name(&name) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let (status, body) = match docker::list_apps(&cfg.network).await {
+        Ok(apps) => match apps.iter().find(|app| app.name == name) {
+            Some(app) => (StatusCode::OK, views::detail(&cfg, app, &session.email, &session.csrf)),
+            None => (StatusCode::NOT_FOUND, page("<p>La aplicación no existe.</p><p><a href=/>Volver a aplicaciones</a></p>")),
+        },
+        Err(_) => (StatusCode::BAD_GATEWAY, page("<p>No se pudo consultar la app.</p><p><a href=/>Volver a aplicaciones</a></p>")),
+    };
+    (status, [(header::CACHE_CONTROL, "no-store")], body).into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -267,9 +293,16 @@ async fn manage_key(
     Path(name): Path<String>,
     Form(form): Form<ManageKey>,
 ) -> Response {
-    if !auth::session(&cfg, &headers).is_some_and(|s| s.csrf == form.csrf) || !same_origin(&headers)
-    {
-        return StatusCode::FORBIDDEN.into_response();
+    if let Err(message) = key_form_error(
+        auth::session(&cfg, &headers).as_ref().map(|s| s.csrf.as_str()),
+        &form.csrf,
+        same_origin(&headers),
+    ) {
+        return (
+            StatusCode::FORBIDDEN,
+            [(header::CACHE_CONTROL, "no-store")],
+            page(message),
+        ).into_response();
     }
     if !create::valid_name(&name) || !["issue", "revoke"].contains(&form.action.as_str()) {
         return StatusCode::BAD_REQUEST.into_response();
@@ -319,4 +352,35 @@ async fn manage_key(
         page(&format!("{message}<p><a href=/>Volver</a></p>")),
     )
         .into_response()
+}
+
+/// Rechaza formularios antiguos sin dejar al navegador mostrar un 403 vacío.
+fn key_form_error(session_csrf: Option<&str>, form_csrf: &str, same_origin: bool) -> Result<(), &'static str> {
+    match session_csrf {
+        None => Err("<p>Tu sesión ha caducado o el panel se ha reiniciado. <a href=/login>Vuelve a entrar</a> y genera la clave de nuevo.</p>"),
+        Some(csrf) if csrf != form_csrf => Err("<p>Este formulario pertenece a una sesión anterior. <a href=/>Recarga el panel</a> y vuelve a intentarlo.</p>"),
+        Some(_) if !same_origin => Err("<p>El origen de la petición no coincide con el dominio del panel. Accede desde la URL pública del panel; si persiste, revisa la configuración del proxy inverso.</p><p><a href=/>Volver al panel</a></p>"),
+        Some(_) => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod key_form_tests {
+    use super::key_form_error;
+
+    #[test]
+    fn expired_session_offers_login() {
+        assert!(key_form_error(None, "old", true).unwrap_err().contains("href=/login"));
+    }
+
+    #[test]
+    fn stale_form_offers_reload() {
+        assert!(key_form_error(Some("current"), "old", true).unwrap_err().contains("Recarga"));
+    }
+
+    #[test]
+    fn foreign_origin_is_rejected_with_valid_csrf() {
+        assert!(key_form_error(Some("current"), "current", false).unwrap_err().contains("origen"));
+        assert!(key_form_error(Some("current"), "current", true).is_ok());
+    }
 }

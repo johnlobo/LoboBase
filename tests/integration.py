@@ -103,7 +103,7 @@ def main():
             raise AssertionError("No se completó el login del panel") from None
         csrf = page.locator('input[name="csrf"]').first.input_value()
         print("OK: login OIDC real del panel")
-        page.wait_for_function("document.querySelector('header img')?.naturalWidth === 192")
+        page.wait_for_function("document.querySelector('.brand img')?.naturalWidth === 192")
         assert page.locator('link[rel="icon"]').get_attribute("href") == "/assets/favicon-32.png"
         for path, mime, signature in [
             ("/assets/lobobase-192.png", "image/png", b"\x89PNG"),
