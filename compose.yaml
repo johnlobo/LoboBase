@@ -16,6 +16,7 @@ services:
 
   # El panel maneja Docker: equivale a ser root en el servidor.
   panel:
+    image: ghcr.io/johnlobo/lobobase-panel:latest
     build: ./panel
     restart: unless-stopped
     init: true
@@ -29,7 +30,7 @@ services:
       BOOTSTRAP_API_KEY_SECRET: ${BOOTSTRAP_API_KEY_SECRET}
       PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL}
       APP_NETWORK: lobobase
-      APP_IMAGE: lobobase-app:latest
+      APP_IMAGE: ghcr.io/johnlobo/lobobase-app:latest
       APP_FIRST_PORT: "8100"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -40,7 +41,7 @@ services:
 
   # Imagen de la que salen las apps. Solo se construye, nunca se arranca.
   app-image:
-    image: lobobase-app:latest
+    image: ghcr.io/johnlobo/lobobase-app:latest
     profiles: [build]
     build:
       context: ./pocketbase

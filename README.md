@@ -18,6 +18,20 @@ Suite ligera tipo Firebase: identidad ([Rauthy](https://github.com/sebadob/rauth
 | `local/` | Pruebas en este equipo, en `localhost` |
 | `copias.py` | Copias de seguridad |
 
+## Despliegue con GitHub Actions
+
+Al **publicar una Release** (`.github/workflows/release.yml`) se construyen y suben a ghcr.io
+`johnlobo/lobobase-panel` y `johnlobo/lobobase-app` (tags `<versión>` y `latest`) y se despliega por SSH,
+igual que LinkSafe o go-shortener. `compose.yaml` usa esas imágenes (`build:` queda para construir en local).
+
+    git tag v1.0.0 && git push origin v1.0.0     # y publicar la Release en GitHub
+
+En el servidor: la clave de despliegue lleva `command="/home/ubuntu/bin/deploy-app lobobase"`, y
+`deploy-app` debe aceptar `lobobase` (servicio `panel`) y ejecutar `post-deploy`, que hace
+`docker pull ghcr.io/johnlobo/lobobase-app:latest`. Secrets del repo: `SSH_HOST`, `SSH_PORT`, `SSH_USER`,
+`SSH_PRIVATE_KEY`. Las dos imágenes deben ser públicas en ghcr (el servidor no hace login).
+Rauthy no se toca: solo cambia con `compose.yaml`.
+
 ## Servidor (con Caddy en contenedor)
 
 **1. DNS.** Registros A hacia el VPS: `auth.DOMINIO`, `panel.DOMINIO` y `*.apps.DOMINIO`.
