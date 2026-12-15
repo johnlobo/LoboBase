@@ -8,6 +8,8 @@ pub async fn delete_app(cfg: &Config, name: &str) -> Result<(), String> {
     if !list_apps(&cfg.network).await?.iter().any(|a| a.name == name) {
         return Err(format!("La app «{name}» no existe"));
     }
+    // Revoca antes de cualquier eliminación, también si la operación queda a medias.
+    cfg.keys.lock().unwrap().revoke(name)?;
     let container = format!("suite-app-{name}");
 
     // Primero el cliente: si falla, no se ha destruido nada. Un 404 es un reintento.

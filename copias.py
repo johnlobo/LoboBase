@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copias de seguridad de LoboBase: Rauthy, PocketBase y cada app.
+"""Copias de seguridad de LoboBase: Rauthy, estado del panel (claves de gestión), PocketBase y cada app.
 
   python copias.py crear                      copia todo (para los servicios unos segundos)
   python copias.py listar
@@ -37,6 +37,7 @@ def name_of(c):
 
 
 def volumes_of(c):
+    """Todos los volúmenes nombrados, incluido panel-data; no copiar el socket Docker."""
     return [m["Name"] for m in c["Mounts"] if m["Type"] == "volume"]
 
 

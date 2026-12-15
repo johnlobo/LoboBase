@@ -20,6 +20,7 @@ pub async fn docker(args: &[&str]) -> Result<String, String> {
 }
 
 pub struct App {
+    pub id: String,
     pub name: String,
     pub port: u16,
     pub status: String,
@@ -29,16 +30,20 @@ pub struct App {
 pub async fn list_apps(network: &str) -> Result<Vec<App>, String> {
     let in_network = format!("network={network}");
     let out = docker(&[
-        "ps", "-a", "--filter", "label=suite.app", "--filter", &in_network,
-        "--format", "{{.Label \"suite.app\"}}|{{.Label \"suite.port\"}}|{{.Status}}",
+        "ps", "-a", "--no-trunc", "--filter", "label=suite.app", "--filter", &in_network,
+        "--format", "{{.ID}}|{{.Label \"suite.app\"}}|{{.Label \"suite.port\"}}|{{.Status}}",
     ])
     .await?;
     Ok(out
         .lines()
         .filter_map(|line| {
-            let mut p = line.splitn(3, '|');
+            let mut p = line.splitn(4, '|');
+            let id = p.next()?.to_string();
+            let name = p.next()?.to_string();
+            if !crate::keys::hex64(&id) || !crate::create::valid_name(&name) { return None; }
             Some(App {
-                name: p.next()?.to_string(),
+                id,
+                name,
                 port: p.next()?.parse().ok()?,
                 status: p.next()?.to_string(),
             })

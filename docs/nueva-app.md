@@ -1,5 +1,7 @@
 # Crear una aplicación nueva con LoboBase
 
+Para configurar una app desde tu proyecto o una IA, consulta la [API de gestión](api.md).
+
 LoboBase da a cada app su **base de datos** (un PocketBase propio) y el **login** (Rauthy, común a
 todas). La web y, si hace falta, su servidor son cosa tuya.
 

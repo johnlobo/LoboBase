@@ -1,2 +1,4 @@
 .env
 bootstrap/
+.api-test-resources.json
+api-backups/

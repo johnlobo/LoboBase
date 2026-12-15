@@ -62,7 +62,7 @@ pub fn snippet(url: &str) -> String {
     format!("<pre>{}</pre>", escape(&code))
 }
 
-fn app_card(cfg: &Config, app: &App) -> String {
+fn app_card(cfg: &Config, app: &App, csrf: &str) -> String {
     let url = cfg.app_url(&app.name, app.port);
     let (class, state) = if app.status.starts_with("Up") { ("pill up", "En marcha") } else { ("pill", "Parada") };
     format!(
@@ -73,6 +73,11 @@ fn app_card(cfg: &Config, app: &App) -> String {
          <a class=\"btn primary\" href=\"{url}/_/\" target=_blank rel=noopener>Datos</a>\
          <a class=btn href=\"{url}/\" target=_blank rel=noopener>Probar login</a>\
          <a class=\"btn danger push\" href=\"/apps/{name}/delete\">Borrar</a></div>\
+         <details><summary>Clave de gestión</summary>\
+         <p class=hint>Permite configurar solo esta app. Generar otra revoca la anterior.</p>\
+         <form method=post action=/apps/{name}/key>\
+         <input name=csrf type=hidden value={csrf}>\
+         <button name=action value=issue>Generar clave</button> <button name=action value=revoke>Revocar clave</button></form></details>\
          <details><summary>Conectar tu web</summary>{snippet}\
          <p class=hint>Cliente en Rauthy: <code>app-{name}</code></p></details></article>",
         name = escape(&app.name),
@@ -96,7 +101,7 @@ pub fn index(cfg: &Config, apps: Result<Vec<App>, String>, email: &str, csrf: &s
         Ok(apps) if apps.is_empty() => "<div class=card>Todavía no hay apps. Crea la primera abajo.</div>".into(),
         Ok(mut apps) => {
             apps.sort_by(|a, b| a.name.cmp(&b.name));
-            apps.iter().map(|a| app_card(cfg, a)).collect::<String>()
+            apps.iter().map(|a| app_card(cfg, a, csrf)).collect::<String>()
         }
         Err(e) => format!("<div class=\"card danger\">{}</div>", escape(&e)),
     };

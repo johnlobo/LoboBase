@@ -1,5 +1,7 @@
 # Manual de integración
 
+Para configurar una app desde tu proyecto o una IA, consulta la [API de gestión](api.md).
+
 Cómo conectar tu software con LoboBase. Para el uso diario, ver el [manual](manual.md); para montar
 una app web desde cero, [nueva-app.md](nueva-app.md).
 

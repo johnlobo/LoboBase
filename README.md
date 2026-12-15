@@ -6,6 +6,7 @@ Suite ligera tipo Firebase: identidad ([Rauthy](https://github.com/sebadob/rauth
 | Carpeta / fichero | Qué es |
 |---|---|
 | `panel/` | El panel |
+| `docs/api.md` | API de gestión por app y cliente Python |
 | `docs/manual.md` | Manual de uso |
 | `docs/integracion.md` | Manual de integración: SDK, API REST y OIDC |
 | `docs/nueva-app.md` | Guía para crear una aplicación nueva |
