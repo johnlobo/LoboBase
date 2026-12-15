@@ -1,12 +1,15 @@
 # API de gestión
 
 Configura una app existente desde tu proyecto o desde una IA. La API está en el dominio del
-panel, bajo `/api/v1`, y responde en JSON. No aloja webs, funciones ni secretos de tus apps;
-no permite crear, borrar, parar ni arrancar aplicaciones.
+panel, bajo `/api/v1`, y responde en JSON. No aloja webs ni funciones y no permite crear, borrar,
+parar ni arrancar aplicaciones.
 
 Para trabajar con registros, ficheros y login, sigue usando la API de PocketBase y
-[el manual de integración](integracion.md). Esta clave es administrativa: úsala solo desde
-herramientas o servidores, nunca en el navegador de tu aplicación.
+[el manual de integración](integracion.md). **Poseer esta clave equivale a administrar esa app**:
+permite cambiar su esquema, sus reglas de acceso y su configuración de login. Puede permitir
+exponer datos sensibles de esa app; no garantiza que sus secretos queden inaccesibles. Entrégala
+solo a personas o herramientas de confianza, úsala desde herramientas o servidores y nunca
+en el navegador de tu aplicación.
 
 ## Obtener y revocar una clave
 
@@ -61,6 +64,18 @@ Se exige:
   cambiar de id ni de tipo; tampoco se puede cambiar de tipo conservando su id y renombrándolo.
 - Reglas de acceso de tipo texto o `null`. Por cada regla `""` recibes un aviso individual:
   deja los datos abiertos a internet.
+
+Las consultas `viewQuery` se rechazan si contienen un nombre que empieza por `_`, o los nombres
+`sqlite_master` y `sqlite_schema`, sin distinguir mayúsculas/minúsculas. Se comprueban nombres
+sin delimitar y entre comillas simples/dobles, backticks o corchetes, también en consultas
+anidadas, joins y nombres cualificados. Se ignoran comentarios SQL; por precaución el filtro
+puede rechazar también columnas, alias o literales con esos nombres.
+
+**Esta lista de rechazo no es un sandbox SQL completo.** No analiza toda la semántica de SQLite
+ni garantiza impedir todos los accesos indirectos a información sensible. Revisa las consultas
+y las reglas antes de aplicarlas. El filtro afecta a nuevas aplicaciones del esquema mediante
+esta API; no elimina ni corrige vistas ya existentes. Trata la clave como acceso administrativo
+a la app, no como una credencial segura para ejecutar SQL de terceros sin confianza.
 
 El resto de restricciones de campos, reglas, relaciones e índices las comprueba PocketBase.
 El esquema exportado excluye las colecciones protegidas; de las colecciones `auth` propias

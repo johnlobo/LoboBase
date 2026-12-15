@@ -51,6 +51,66 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, &'static str> {
         .ok_or("Cada colección y campo necesita id, nombre y tipo")
 }
 
+/// Filtro conservador de nombres SQL, no un parser ni un sandbox.
+/// Examina también tokens entre comillas simples: SQLite puede usarlos como nombres de tabla.
+fn internal_reference(query: &str) -> bool {
+    let mut chars = query.chars().peekable();
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$' || !c.is_ascii();
+    while let Some(c) = chars.next() {
+        let mut name = String::new();
+        match c {
+            '-' if chars.peek() == Some(&'-') => {
+                chars.next();
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                while let Some(c) = chars.next() {
+                    if c == '*' && chars.peek() == Some(&'/') {
+                        chars.next();
+                        break;
+                    }
+                }
+                continue;
+            }
+            '\'' | '"' | '`' | '[' => {
+                let end = if c == '[' { ']' } else { c };
+                while let Some(c) = chars.next() {
+                    if c == end {
+                        if chars.peek() == Some(&end) {
+                            chars.next();
+                            name.push(end);
+                        } else {
+                            break;
+                        }
+                    } else {
+                        name.push(c);
+                    }
+                }
+            }
+            c if word(c) => {
+                name.push(c);
+                while chars.peek().is_some_and(|c| word(*c)) {
+                    name.push(chars.next().unwrap());
+                }
+            }
+            _ => continue,
+        }
+        if name.starts_with('_')
+            || name.eq_ignore_ascii_case("sqlite_master")
+            || name.eq_ignore_ascii_case("sqlite_schema")
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, &'static str> {
     let collections = input
         .as_array()
@@ -91,6 +151,11 @@ pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, &'stati
                 .is_some_and(|query| !query.trim().is_empty())
         {
             return Err("Cada vista necesita un viewQuery de texto no vacío");
+        }
+        if kind == "view" && internal_reference(c["viewQuery"].as_str().unwrap()) {
+            return Err(
+                "Las vistas no pueden referenciar tablas internas ni el catálogo de SQLite",
+            );
         }
         let fields = match c.get("fields") {
             None if kind == "view" => &[][..],
@@ -237,6 +302,68 @@ mod tests {
             let mut c = view();
             c["viewQuery"] = query;
             assert!(validate(&json!([c]), &[]).is_err());
+        }
+    }
+    #[test]
+    fn vistas_rechazan_tablas_internas() {
+        for table in [
+            "_superusers",
+            "_collections",
+            "_privada",
+            "_SuPeRuSeRs",
+            "SQLITE_MASTER",
+            "sQlItE_sChEmA",
+        ] {
+            for quoted in [
+                table.to_string(),
+                format!("\"{table}\""),
+                format!("`{table}`"),
+                format!("[{table}]"),
+                format!("'{table}'"),
+            ] {
+                for query in [
+                    format!("SELECT id FROM {quoted}"),
+                    format!("SELECT id FROM main.{quoted}"),
+                    format!("SELECT n.id FROM notas n JOIN {quoted} t ON n.id = t.id"),
+                    format!("SELECT n.id FROM notas n, {quoted} t"),
+                    format!("SELECT id FROM (SELECT id FROM {quoted})"),
+                    format!("WITH datos AS (SELECT id FROM {quoted}) SELECT id FROM datos"),
+                    format!("SELECT id FROM/**/{quoted}"),
+                    format!("SELECT id FROM -- comentario\n{quoted}"),
+                ] {
+                    let mut c = view();
+                    c["viewQuery"] = json!(query);
+                    c["listRule"] = json!("");
+                    assert!(validate(&json!([c]), &[]).is_err(), "Aceptada: {query}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn vistas_permiten_tablas_normales_y_comentarios() {
+        for query in [
+            "SELECT id FROM notas",
+            "SELECT id FROM \"notas\"",
+            "SELECT id FROM `notas`",
+            "SELECT id FROM [notas]",
+            "SELECT id FROM 'notas'",
+            "SELECT id FROM notas /* _superusers sqlite_master */",
+            "SELECT id FROM notas -- _collections sqlite_schema",
+            "SELECT id FROM notas_archivadas",
+            "SELECT id FROM sqlite_master_copia",
+            "SELECT id FROM notas WHERE texto = 'una frase con _superusers'",
+        ] {
+            let mut c = view();
+            c["viewQuery"] = json!(query);
+            assert!(validate(&json!([c]), &[]).is_ok(), "Rechazada: {query}");
+        }
+        // El filtro prefiere rechazar también columnas, alias o literales con estos nombres.
+        for query in [
+            "SELECT _privado FROM notas",
+            "SELECT '_superusers' AS texto FROM notas",
+            "SELECT \"_su\"\"perusers\" FROM notas",
+        ] {
+            assert!(internal_reference(query));
         }
     }
     #[test]

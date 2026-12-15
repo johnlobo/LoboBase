@@ -197,6 +197,11 @@ def main():
         def stable(values):
             return [{k: v for k, v in obj.items() if k not in ["created", "updated"]} for obj in values]
         assert stable(again) == stable(exported)
+        # El rechazo ocurre antes de crear vistas que pudieran publicar datos internos.
+        for query in ['SELECT id FROM "_SuPeRuSeRs"', 'SELECT name AS id FROM [SQLITE_SCHEMA]']:
+            blocked = {"id": "pbc_bloqueada", "name": "vista_bloqueada", "type": "view", "viewQuery": query, "listRule": ""}
+            api("schema", keys[0], "PUT", [blocked], 400)
+            no_temporary()
         # Una vista define sus columnas mediante viewQuery y puede omitir fields.
         view = {"id": "pbc_vista", "name": "vista", "type": "view", "viewQuery": "SELECT id, texto FROM pruebas"}
         api("schema", keys[0], "PUT", [view])
