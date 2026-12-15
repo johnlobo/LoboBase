@@ -1,6 +1,7 @@
 //! Panel de la suite y API de gestión limitada por app.
 mod api;
 mod auth;
+mod branding;
 mod keys;
 mod pb;
 mod schema;
@@ -78,6 +79,9 @@ async fn main() {
     }
     let app = Router::new()
         .route("/", get(index))
+        .route("/assets/lobobase-192.png", get(branding::icon))
+        .route("/assets/favicon-32.png", get(branding::favicon_png))
+        .route("/favicon.ico", get(branding::favicon_ico))
         .route("/apps", post(new_app))
         .route("/apps/{name}/key", post(manage_key))
         .nest("/api/v1", api::secured(cfg.clone()))

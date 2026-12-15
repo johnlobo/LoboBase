@@ -1,4 +1,4 @@
-//! HTML del panel. Todo se genera aquí, sin JavaScript ni ficheros aparte.
+//! HTML del panel, sin JavaScript; identidad gráfica servida por branding.
 use crate::docker::App;
 use crate::{escape, Config};
 use axum::response::Html;
@@ -11,6 +11,12 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,san
 main,header{max-width:46rem;margin:0 auto;padding:0 1rem}
 header{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between;padding-top:1.5rem;padding-bottom:1rem}
 header>a{font-size:1.35rem;font-weight:700;color:var(--text);text-decoration:none}
+.brand{display:inline-flex;align-items:center;gap:.75rem;min-width:0}
+.brand img{width:48px;height:48px;display:block;border-radius:14px;flex-shrink:0}
+.brand-copy{display:flex;flex-direction:column;gap:.1rem;line-height:1.25}
+.brand-copy strong{font-size:1.4rem;letter-spacing:-.04em}
+.brand-copy small{font-size:.76rem;font-weight:400;color:var(--muted);letter-spacing:0}
+header{border-bottom:1px solid var(--line);margin-bottom:1.25rem;padding-bottom:1.25rem}
 nav{display:flex;flex-wrap:wrap;gap:.9rem;align-items:center;color:var(--muted);font-size:.9rem}
 h2{font-size:1.05rem;margin:1.5rem 0 .6rem}
 a{color:var(--accent)}
@@ -41,8 +47,13 @@ fn layout(nav: &str, body: &str) -> Html<String> {
     Html(format!(
         "<!doctype html><html lang=es><meta charset=utf-8>\
          <meta name=viewport content=\"width=device-width,initial-scale=1\">\
-         <meta name=color-scheme content=\"light dark\"><title>LoboBase</title><style>{STYLE}</style>\
-         <header><a href=/>LoboBase</a>{nav}</header><main>{body}</main></html>"
+         <meta name=color-scheme content=\"light dark\"><title>LoboBase</title>\
+         <link rel=icon type=image/png sizes=32x32 href=/assets/favicon-32.png>\
+         <link rel=\"shortcut icon\" href=/favicon.ico><style>{STYLE}</style>\
+         <header><a class=brand href=/ aria-label=\"LoboBase, inicio\">\
+         <img src=/assets/lobobase-192.png alt=\"\" width=48 height=48>\
+         <span class=brand-copy><strong>LoboBase</strong><small>Identidad y datos, bajo tu control</small></span>\
+         </a>{nav}</header><main>{body}</main></html>"
     ))
 }
 
