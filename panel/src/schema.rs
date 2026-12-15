@@ -85,9 +85,20 @@ pub fn validate(input: &Value, current: &[Value]) -> Result<Vec<String>, &'stati
         {
             return Err("No se puede cambiar el id de una colección existente ni su tipo".into());
         }
-        let fields = c["fields"]
-            .as_array()
-            .ok_or("Cada colección necesita un array fields")?;
+        if kind == "view"
+            && !c["viewQuery"]
+                .as_str()
+                .is_some_and(|query| !query.trim().is_empty())
+        {
+            return Err("Cada vista necesita un viewQuery de texto no vacío");
+        }
+        let fields = match c.get("fields") {
+            None if kind == "view" => &[][..],
+            value => value
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .ok_or("Cada colección necesita un array fields")?,
+        };
         let mut field_ids = HashSet::new();
         let mut field_names = HashSet::new();
         for f in fields {
@@ -177,6 +188,43 @@ mod tests {
         let mut system = old.clone();
         system["system"] = json!(true);
         assert!(validate(&json!([old.clone()]), &[system]).is_err());
+    }
+    fn view() -> Value {
+        json!({"id": "pbc_vista", "name": "vista", "type": "view", "viewQuery": "SELECT id, texto FROM notas"})
+    }
+    #[test]
+    fn vistas_con_y_sin_fields() {
+        let c = view();
+        assert!(validate(&json!([c.clone()]), &[]).is_ok());
+        let mut with_fields = c.clone();
+        with_fields["fields"] = collection()["fields"].clone();
+        assert!(validate(&json!([with_fields.clone()]), &[]).is_ok());
+        assert!(validate(&json!([c]), &[with_fields.clone()]).is_ok());
+        with_fields["fields"][0]["id"] = Value::Null;
+        assert!(validate(&json!([with_fields]), &[]).is_err());
+        let mut invalid_fields = view();
+        invalid_fields["fields"] = Value::Null;
+        assert!(validate(&json!([invalid_fields]), &[]).is_err());
+    }
+    #[test]
+    fn vista_necesita_view_query() {
+        let mut c = view();
+        c.as_object_mut().unwrap().remove("viewQuery");
+        assert!(validate(&json!([c]), &[]).is_err());
+        for query in [Value::Null, json!(""), json!(" \n\t"), json!(42)] {
+            let mut c = view();
+            c["viewQuery"] = query;
+            assert!(validate(&json!([c]), &[]).is_err());
+        }
+    }
+    #[test]
+    fn otros_tipos_siguen_necesitando_fields() {
+        for kind in ["base", "auth"] {
+            let mut c = collection();
+            c["type"] = json!(kind);
+            c.as_object_mut().unwrap().remove("fields");
+            assert!(validate(&json!([c]), &[]).is_err());
+        }
     }
     #[test]
     fn no_exporta_secretos_auth() {

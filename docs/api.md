@@ -48,7 +48,10 @@ datos y la estructura; PocketBase puede actualizar sus fechas de metadatos.
 
 Se exige:
 
-- Un array de 1 a 200 colecciones, con `id`, `name`, `type` y un array `fields`.
+- Un array de 1 a 200 colecciones, con `id`, `name` y `type`. Los tipos `base` y `auth`
+  necesitan un array `fields`. Las vistas (`type: "view"`) pueden omitir `fields` y deben
+  incluir `viewQuery` como texto no vacío (tampoco puede contener solo espacios).
+  Si una vista incluye `fields`, se validan sus campos igual que en los demás tipos.
 - `id`, `name` y `type` en cada campo. No se admiten nombres ni ids duplicados dentro de su ámbito.
 - No incluir `users`, `_pb_users_auth_`, colecciones de sistema ni nombres o ids que empiecen por `_`.
   Tampoco se pueden eludir estas restricciones renombrando una colección protegida.

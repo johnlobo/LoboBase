@@ -197,6 +197,21 @@ def main():
         def stable(values):
             return [{k: v for k, v in obj.items() if k not in ["created", "updated"]} for obj in values]
         assert stable(again) == stable(exported)
+        # Una vista define sus columnas mediante viewQuery y puede omitir fields.
+        view = {"id": "pbc_vista", "name": "vista", "type": "view", "viewQuery": "SELECT id, texto FROM pruebas"}
+        api("schema", keys[0], "PUT", [view])
+        schema_with_view = api("schema", keys[0])
+        code, raw = request(pb_url + "/collections/vista/records", token=admin_token)
+        assert code == 200
+        view_records = json.loads(raw)
+        assert view_records["items"][0]["id"] == record["id"]
+        assert view_records["items"][0]["texto"] == "dato conservado"
+        api("schema", keys[0], "PUT", [view])
+        assert stable(api("schema", keys[0])) == stable(schema_with_view)
+        code, raw = request(pb_url + "/collections/vista/records", token=admin_token)
+        assert code == 200 and json.loads(raw) == view_records
+        no_temporary()
+        print("OK: vista sin fields aplicada dos veces; esquema y resultados conservados")
         # Fusionar un esquema parcial conserva campos y otras colecciones.
         partial = copy.deepcopy(c)
         partial["fields"] = []
