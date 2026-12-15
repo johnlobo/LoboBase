@@ -86,6 +86,7 @@ async fn main() {
         .route("/login", get(auth::login))
         .route("/callback", get(auth::callback))
         .route("/logout", post(logout))
+        .route("/salido", get(auth::signed_out))
         .with_state(cfg);
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.expect("puerto 8080");
     println!("panel escuchando en :8080");

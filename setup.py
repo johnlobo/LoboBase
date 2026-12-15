@@ -94,6 +94,7 @@ global_block = "{\n\ton_demand_tls {\n\t\task http://panel:8080/tls-ask\n\t}\n}\
     "id": "panel", "name": "Panel",
     "secret": {"Plain": client_secret},
     "redirect_uris": [f"{scheme}://{panel}/callback"],
+    "post_logout_redirect_uris": [f"{scheme}://{panel}/salido"],
     "enabled": True,
     "flows_enabled": ["authorization_code"],
     "access_token_alg": "EdDSA", "id_token_alg": "EdDSA",

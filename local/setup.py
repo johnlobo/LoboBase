@@ -53,6 +53,7 @@ env = {
     "id": "panel", "name": "Panel",
     "secret": {"Plain": panel_secret},
     "redirect_uris": ["http://localhost:8095/callback"],
+    "post_logout_redirect_uris": ["http://localhost:8095/salido"],
     "enabled": True,
     "flows_enabled": ["authorization_code"],
     "access_token_alg": "EdDSA", "id_token_alg": "EdDSA",

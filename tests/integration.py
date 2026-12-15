@@ -303,6 +303,16 @@ def main():
             assert request(PANEL + "/api/v1/app", token="Bearer " + "0" * 64)[0] == 429
         api("app", new)
         print("OK: límite de desconocidas devuelve 429 sin bloquear una clave válida")
+
+        # Salir cierra también la sesión de Rauthy: al volver, hay que identificarse otra vez.
+        page.goto(PANEL)
+        page.wait_for_url(PANEL + "/", timeout=45000)
+        page.get_by_role("button", name="Salir").click()
+        page.wait_for_url(PANEL + "/salido", timeout=45000)
+        page.goto(PANEL)
+        page.locator('input[name="email"]').wait_for(timeout=45000)
+        assert page.url != PANEL + "/", "Tras salir, el panel se reabrió solo"
+        print("OK: salir cierra la sesión de Rauthy")
         browser.close()
     print("OK: pruebas de integración completadas")
 

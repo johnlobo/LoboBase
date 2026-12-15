@@ -29,6 +29,8 @@ pub struct Session {
     pub email: String,
     /// Debe acompañar a todo formulario que cambie algo.
     pub csrf: String,
+    /// Se entrega a Rauthy al salir, para cerrar también su sesión.
+    id_token: Option<String>,
     created: Instant,
 }
 
@@ -74,13 +76,31 @@ pub fn session(cfg: &Config, headers: &HeaderMap) -> Option<Session> {
     sessions.get(&id).cloned()
 }
 
+/// Cierra la sesión del panel y la de Rauthy. Sin ello, Rauthy sigue reconociéndote y el panel
+/// vuelve a abrirse solo al recargar.
 pub fn end_session(cfg: &Config, headers: &HeaderMap) -> Response {
-    if let Some(id) = cookie(cfg, headers, "panel_session") {
-        cfg.store.sessions.lock().unwrap().remove(&id);
-    }
+    let ended = cookie(cfg, headers, "panel_session").and_then(|id| cfg.store.sessions.lock().unwrap().remove(&id));
     let clear = set_cookie(cfg, "panel_session", "", 0);
-    (AppendHeaders([(header::SET_COOKIE, clear)]), crate::page("<p>Sesión cerrada. <a href=/login>Entrar</a></p>"))
-        .into_response()
+    let target = ended.and_then(|s| s.id_token).and_then(|hint| {
+        reqwest::Url::parse_with_params(
+            &format!("{}/oidc/logout", cfg.rauthy_public),
+            [("id_token_hint", hint), ("post_logout_redirect_uri", format!("{}/salido", cfg.panel_url))],
+        )
+        .ok()
+    });
+    match target {
+        Some(url) => (AppendHeaders([(header::SET_COOKIE, clear)]), Redirect::to(url.as_str())).into_response(),
+        None => (AppendHeaders([(header::SET_COOKIE, clear)]), signed_out_page()).into_response(),
+    }
+}
+
+/// Destino al que Rauthy devuelve tras cerrar su sesión.
+pub async fn signed_out() -> Response {
+    signed_out_page()
+}
+
+fn signed_out_page() -> Response {
+    crate::page("<p>Sesión cerrada. <a href=/login>Entrar</a></p>").into_response()
 }
 
 pub async fn login(State(cfg): State<Arc<Config>>) -> Response {
@@ -162,6 +182,7 @@ async fn finish(cfg: &Config, headers: &HeaderMap, q: Callback) -> Result<Sessio
     ]))
     .await?;
     let access = token["access_token"].as_str().ok_or("Rauthy no devolvió token")?;
+    let id_token = token["id_token"].as_str().map(str::to_string);
     let user = crate::create::send(
         cfg.http.get(format!("{}/oidc/userinfo", cfg.rauthy_url)).bearer_auth(access),
     )
@@ -171,5 +192,5 @@ async fn finish(cfg: &Config, headers: &HeaderMap, q: Callback) -> Result<Sessio
     if user["email_verified"] != Value::Bool(true) || !cfg.admins.contains(&email) {
         return Err("Tu usuario no está autorizado para usar el panel".into());
     }
-    Ok(Session { email, csrf: random_hex(32), created: Instant::now() })
+    Ok(Session { email, csrf: random_hex(32), id_token, created: Instant::now() })
 }
