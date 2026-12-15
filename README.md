@@ -7,6 +7,7 @@ Suite ligera tipo Firebase: identidad ([Rauthy](https://github.com/sebadob/rauth
 |---|---|
 | `panel/` | El panel |
 | `docs/nueva-app.md` | Guía para crear una aplicación nueva |
+| `docs/datos-con-ia.md` | Cómo pedir a una IA las colecciones y los datos de prueba |
 | `pocketbase/` | Imagen de las apps (lleva una página de prueba de login) |
 | `rauthy/` | Configuración de Rauthy, sin secretos |
 | `compose.yaml`, `setup.py` | Servidor |

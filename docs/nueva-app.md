@@ -40,6 +40,8 @@ Para dar de alta a alguien, créalo en **Users**; recibirá un correo para poner
 
 ## 3. Definir los datos
 
+Puedes hacerlo a mano o [pedírselo a una IA](datos-con-ia.md).
+
 En `https://miapp.apps.DOMINIO/_/`, con la contraseña del paso 1:
 
 1. Crea las colecciones. Para datos de cada usuario, añade un campo `owner` de tipo *relation*
