@@ -290,5 +290,5 @@ async fn manage_key(
         Ok(body) => (StatusCode::OK, body),
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "<p>No se pudo guardar el cambio de clave.</p>".into()),
     };
-    ([(header::CACHE_CONTROL, "no-store")], status, page(&format!("{message}<p><a href=/>Volver</a></p>"))).into_response()
+    (status, [(header::CACHE_CONTROL, "no-store")], page(&format!("{message}<p><a href=/>Volver</a></p>"))).into_response()
 }

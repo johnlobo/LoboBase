@@ -65,15 +65,16 @@ impl Store {
             file.write_all(&serde_json::to_vec(&data)?)?;
             file.sync_all()?;
             fs::rename(&temp, &self.path)?;
-            File::open(self.path.parent().unwrap())?.sync_all()?;
             Ok(())
         })();
         if result.is_err() {
             let _ = fs::remove_file(temp);
             return Err("No se pudo guardar el estado de gestión".into());
         }
+        // Tras rename, la memoria debe reflejar también una revocación aunque falle fsync del directorio.
         self.data = data;
-        Ok(())
+        File::open(self.path.parent().unwrap()).and_then(|dir| dir.sync_all())
+            .map_err(|_| "No se pudo sincronizar el estado de gestión".to_string())
     }
 
     pub fn find(&self, token: &str) -> Option<(String, Key)> {

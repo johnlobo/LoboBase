@@ -131,6 +131,7 @@ def main():
         api("app", "f" * 64, status=401)
         a, b = [api("app", key) for key in keys]
         assert a["name"] == names[0] and b["name"] == names[1]
+        assert api("app?app=" + names[1], keys[0])["name"] == names[0]
         api("apps/" + names[1], keys[0], status=404)
         api("group", keys[0], "PUT", {"app": names[1], "group": "otro"}, 400)
         api("app", keys[0], "POST", {}, 405)
@@ -161,7 +162,10 @@ def main():
         api("schema", keys[0], "PUT", raw=b" " * (1024 * 1024 + 1), status=413)
 
         c = {"id": "pbc_pruebas", "name": "pruebas", "type": "base", "fields": [{"id": "f_texto", "name": "texto", "type": "text"}], "indexes": [], **{r: "" for r in ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"]}}
+        other = copy.deepcopy(c)
+        other["id"], other["name"] = "pbc_conservar", "conservar"
         result = api("schema", keys[0], "PUT", [c])
+        api("schema", keys[0], "PUT", [other])
         assert len(result["warnings"]) == 5
         assert api("schema", keys[1]) == []
         pb_url = a["url"] + "/api"
@@ -171,6 +175,9 @@ def main():
         code, raw = request(pb_url + "/collections/pruebas/records", "POST", {"texto": "dato conservado"}, admin_token)
         assert code == 200
         record = json.loads(raw)
+        code, raw = request(pb_url + "/collections/conservar/records", "POST", {"texto": "otra colección"}, admin_token)
+        assert code == 200
+        other_record = json.loads(raw)
 
         def no_temporary():
             code, raw = request(pb_url + "/collections/_superusers/records", token=admin_token)
@@ -196,12 +203,15 @@ def main():
         api("schema", keys[0], "PUT", [partial])
         code, raw = request(pb_url + "/collections/pruebas/records/" + record["id"], token=admin_token)
         assert json.loads(raw)["texto"] == "dato conservado"
+        code, raw = request(pb_url + "/collections/conservar/records/" + other_record["id"], token=admin_token)
+        assert code == 200 and json.loads(raw)["texto"] == "otra colección"
 
         cases = [{}, [], [c, c]]
-        for field, value in [("name", "users"), ("id", "_pb_users_auth_"), ("name", "_privada"), ("id", "_privada"), ("id", None), ("id", "pbc_otroid"), ("system", True), ("type", "view"), ("fields", None), ("listRule", True)]:
+        for field, value in [("name", "users"), ("id", "_pb_users_auth_"), ("name", "_privada"), ("id", "_privada"), ("id", None), ("id", "pbc_otroid"), ("system", True), ("type", "view"), ("fields", None), ("type", "invalido"), ("name", None), ("listRule", True)]:
             invalid = copy.deepcopy(c); invalid[field] = value; cases.append([invalid])
         for field, value in [("id", None), ("id", "otro_campo"), ("type", "number")]:
             invalid = copy.deepcopy(c); invalid["fields"][0][field] = value; cases.append([invalid])
+        invalid = copy.deepcopy(c); invalid["fields"][0]["name"] = "renombrado"; invalid["fields"][0]["type"] = "number"; cases.append([invalid])
         invalid = copy.deepcopy(c); invalid["fields"] *= 2; cases.append([invalid])
         # Rechazo de PocketBase después de pasar nuestra validación; también debe limpiar.
         invalid = copy.deepcopy(c); invalid["indexes"] = ["no es sql"]; cases.append([invalid])
