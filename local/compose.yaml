@@ -38,9 +38,11 @@ services:
       PANEL_ADMINS: admin@example.test
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - panel-data:/data
     ports:
       - "127.0.0.1:8095:8080"
 
 volumes:
+  panel-data:
   rauthy-data:
   pb-data:

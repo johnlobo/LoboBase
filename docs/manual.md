@@ -1,5 +1,7 @@
 # Manual de uso de LoboBase
 
+Para configurar una app desde tu proyecto o una IA, consulta la [API de gestión](api.md).
+
 LoboBase es una suite ligera tipo Firebase para un servidor propio:
 
 | Pieza | Para qué | Dirección |

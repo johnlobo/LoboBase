@@ -1,5 +1,9 @@
-//! Panel de la suite. De momento: listar, crear y borrar apps.
+//! Panel de la suite y API de gestión limitada por app.
+mod api;
 mod auth;
+mod keys;
+mod pb;
+mod schema;
 mod create;
 mod delete;
 mod docker;
@@ -16,6 +20,8 @@ use std::{sync::Arc, time::Duration};
 pub use views::page;
 
 pub struct Config {
+    pub keys: std::sync::Mutex<keys::Store>,
+    pub limits: std::sync::Mutex<api::Limits>,
     pub rauthy_url: String,
     pub rauthy_public: String,
     pub rauthy_key: String,
@@ -41,7 +47,10 @@ fn var(name: &str) -> String {
 
 #[tokio::main]
 async fn main() {
+    let key_dir = std::env::var("PANEL_DATA_DIR").unwrap_or_else(|_| "/data".into());
     let cfg = Arc::new(Config {
+        keys: std::sync::Mutex::new(keys::Store::open(key_dir.into()).expect("almacenamiento de gestión")),
+        limits: Default::default(),
         rauthy_url: var("RAUTHY_URL"),
         rauthy_public: var("RAUTHY_PUBLIC_URL"),
         rauthy_key: format!("panel${}", var("BOOTSTRAP_API_KEY_SECRET")),
@@ -64,9 +73,14 @@ async fn main() {
         lock: Default::default(),
         app_url_template: std::env::var("APP_URL_TEMPLATE").ok().filter(|t| t.contains("{name}")),
     });
+    if pb::recover(&cfg).await.is_err() {
+        eprintln!("gestion accion=recuperar-limpieza resultado=pendiente");
+    }
     let app = Router::new()
         .route("/", get(index))
         .route("/apps", post(new_app))
+        .route("/apps/{name}/key", post(manage_key))
+        .nest("/api/v1", api::secured(cfg.clone()))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
         .route("/tls-ask", get(tls_ask))
         .route("/login", get(auth::login))
@@ -235,4 +249,70 @@ async fn new_app(
         Ok(Err(e)) => fail(StatusCode::BAD_GATEWAY, &e),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
+}
+
+#[derive(serde::Deserialize)]
+struct ManageKey {
+    csrf: String,
+    action: String,
+}
+
+async fn manage_key(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Form(form): Form<ManageKey>,
+) -> Response {
+    if !auth::session(&cfg, &headers).is_some_and(|s| s.csrf == form.csrf) || !same_origin(&headers)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !create::valid_name(&name) || !["issue", "revoke"].contains(&form.action.as_str()) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let _guard = cfg.lock.lock().await;
+    let app = match docker::list_apps(&cfg.network).await {
+        Ok(apps) => apps.into_iter().find(|app| app.name == name),
+        Err(_) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                page("<p>No se pudo consultar la app.</p>"),
+            )
+                .into_response()
+        }
+    };
+    let Some(app) = app else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let result = {
+        let mut store = cfg.keys.lock().unwrap();
+        if form.action == "issue" {
+            store.issue(&app.name, &app.id).map(|token| format!(
+                "<p>Clave de gestión de <strong>{}</strong> (solo se muestra esta vez):</p>\
+                 <pre>{token}</pre><p>La clave anterior ha dejado de valer. Guárdala en LOBOBASE_KEY en el entorno de tu proyecto.</p>", escape(&app.name)))
+        } else {
+            store
+                .revoke(&app.name)
+                .map(|_| "<p>Clave revocada.</p>".into())
+        }
+    };
+    eprintln!(
+        "gestion app={} accion=clave-{} resultado={}",
+        app.name,
+        form.action,
+        if result.is_ok() { "ok" } else { "error" }
+    );
+    let (status, message) = match result {
+        Ok(body) => (StatusCode::OK, body),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "<p>No se pudo guardar el cambio de clave.</p>".into(),
+        ),
+    };
+    (
+        status,
+        [(header::CACHE_CONTROL, "no-store")],
+        page(&format!("{message}<p><a href=/>Volver</a></p>")),
+    )
+        .into_response()
 }

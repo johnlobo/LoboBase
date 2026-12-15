@@ -1,5 +1,7 @@
 # Generar con una IA los datos de una app de LoboBase
 
+Para configurar una app desde tu proyecto o una IA, consulta la [API de gestión](api.md).
+
 Para probar una app no hace falta instalar PocketBase. Pide a una IA estos dos ficheros y cárgalos
 en tu app ya creada en el panel (ver [nueva-app.md](nueva-app.md)):
 

@@ -1,0 +1,40 @@
+name: API de gestión
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar y ejecutar pruebas unitarias en Docker
+        run: docker build --target test -t lobobase-panel-test panel
+      - name: Pruebas Python
+        run: python3 -m unittest discover -s tests -v
+      - name: Preparar navegador de prueba
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Preparar variante local aislada
+        working-directory: local
+        run: |
+          python3 setup.py
+          docker compose build
+          docker compose up -d
+      - name: Peticiones reales y login del panel
+        run: python3 tests/integration.py
+      - name: Diagnóstico sin secretos
+        if: failure()
+        run: |
+          if [ -f local/.env ]; then
+            docker compose -f local/compose.yaml ps -a
+            docker compose -f local/compose.yaml logs panel
+          fi
+      - name: Limpiar solo los recursos de estas pruebas
+        if: always()
+        run: |
+          python3 tests/integration.py --cleanup
+          if [ -f local/.env ]; then docker compose -f local/compose.yaml down -v; fi
