@@ -103,6 +103,26 @@ def main():
             raise AssertionError("No se completó el login del panel") from None
         csrf = page.locator('input[name="csrf"]').first.input_value()
         print("OK: login OIDC real del panel")
+        page.wait_for_function("document.querySelector('header img')?.naturalWidth === 192")
+        assert page.locator('link[rel="icon"]').get_attribute("href") == "/assets/favicon-32.png"
+        for path, mime, signature in [
+            ("/assets/lobobase-192.png", "image/png", b"\x89PNG"),
+            ("/assets/favicon-32.png", "image/png", b"\x89PNG"),
+            ("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),
+        ]:
+            with urllib.request.urlopen(PANEL + path) as response:
+                assert response.status == 200 and response.headers.get_content_type() == mime
+                assert response.read().startswith(signature)
+        previews = ROOT / "local" / "api-previews"
+        previews.mkdir(exist_ok=True)
+        page.screenshot(path=str(previews / "panel-claro.png"), full_page=True)
+        page.emulate_media(color_scheme="dark")
+        page.screenshot(path=str(previews / "panel-oscuro.png"), full_page=True)
+        page.set_viewport_size({"width": 375, "height": 812})
+        page.screenshot(path=str(previews / "panel-movil.png"), full_page=True)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 720})
+        print("OK: icono y favicons disponibles; cabecera visible en claro, oscuro y móvil")
 
         def form(path, fields, status=200):
             response = context.request.post(PANEL + path, form={"csrf": csrf, **fields})

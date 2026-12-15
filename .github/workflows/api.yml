@@ -26,6 +26,14 @@ jobs:
           docker compose up -d
       - name: Peticiones reales y login del panel
         run: python3 tests/integration.py
+      - name: Capturas del panel local
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panel-local
+          path: local/api-previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Diagnóstico sin secretos
         if: failure()
         run: |
