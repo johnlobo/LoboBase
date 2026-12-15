@@ -150,7 +150,8 @@ python3 -m unittest discover -s tests -v
 La workflow `.github/workflows/api.yml` construye la variante `local/` en un runner efímero,
 usa Playwright para el login real y ejecuta `tests/integration.py`: autenticación, aislamiento,
 rechazos de esquema, fusión repetida con datos, limpieza de superusuarios, persistencia,
-rotación/revocación, recreación de una app propia, retornos/grupos, copias y límites.
+rotación/revocación, recuperación del diario tras una interrupción, recreación de una app propia,
+retornos/grupos, copias y límites.
 No se ejecuta contra el VPS. Para repetirla manualmente usa un Docker exclusivo de pruebas,
 con los puertos de `local/` libres, configura `local/` como indica el README e instala Playwright
 y Chromium. El script mantiene un registro de sus contenedores para `--cleanup`; no borres

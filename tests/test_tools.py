@@ -27,6 +27,14 @@ class Tools(unittest.TestCase):
         for path in ["compose.yaml", "local/compose.yaml"]:
             self.assertIn("- panel-data:/data", (ROOT / path).read_text())
 
+    def test_cliente_no_expone_clave_malformada(self):
+        lobo = load("lobo")
+        key = "valor-privado\n"
+        with patch.dict("os.environ", {"LOBOBASE_URL": "https://example.test", "LOBOBASE_KEY": key}):
+            with self.assertRaises(ValueError) as error:
+                lobo.call("GET", "app")
+        self.assertNotIn("valor-privado", str(error.exception))
+
     def test_cliente_rechaza_destinos_inseguros(self):
         lobo = load("lobo")
         for url in ["http://example.test", "https://usuario@example.test", "https://example.test?x=y"]:

@@ -23,6 +23,8 @@ def call(method, path, body=None):
         raise ValueError("Configura LOBOBASE_URL (dominio del panel) y LOBOBASE_KEY")
     if url.scheme != "https" and not (url.scheme == "http" and url.hostname == "localhost"):
         raise ValueError("LOBOBASE_URL debe usar HTTPS o http://localhost")
+    if len(key) != 64 or any(char not in "0123456789abcdef" for char in key):
+        raise ValueError("LOBOBASE_KEY no tiene el formato esperado")
     req = urllib.request.Request(
         base + "/api/v1/" + path,
         data=json.dumps(body).encode() if body is not None else None,
