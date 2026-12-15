@@ -1,12 +1,12 @@
 //! Panel de la suite y API de gestión limitada por app.
 mod api;
 mod auth;
-mod create;
-mod delete;
-mod docker;
 mod keys;
 mod pb;
 mod schema;
+mod create;
+mod delete;
+mod docker;
 mod views;
 
 use axum::{
@@ -49,9 +49,7 @@ fn var(name: &str) -> String {
 async fn main() {
     let key_dir = std::env::var("PANEL_DATA_DIR").unwrap_or_else(|_| "/data".into());
     let cfg = Arc::new(Config {
-        keys: std::sync::Mutex::new(
-            keys::Store::open(key_dir.into()).expect("almacenamiento de gestión"),
-        ),
+        keys: std::sync::Mutex::new(keys::Store::open(key_dir.into()).expect("almacenamiento de gestión")),
         limits: Default::default(),
         rauthy_url: var("RAUTHY_URL"),
         rauthy_public: var("RAUTHY_PUBLIC_URL"),
@@ -67,17 +65,13 @@ async fn main() {
         network: var("APP_NETWORK"),
         pb_image: var("APP_IMAGE"),
         admin_email: var("PB_ADMIN_EMAIL"),
-        first_port: var("APP_FIRST_PORT")
-            .parse()
-            .expect("APP_FIRST_PORT no es un puerto"),
+        first_port: var("APP_FIRST_PORT").parse().expect("APP_FIRST_PORT no es un puerto"),
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .build()
             .expect("cliente HTTP"),
         lock: Default::default(),
-        app_url_template: std::env::var("APP_URL_TEMPLATE")
-            .ok()
-            .filter(|t| t.contains("{name}")),
+        app_url_template: std::env::var("APP_URL_TEMPLATE").ok().filter(|t| t.contains("{name}")),
     });
     if pb::recover(&cfg).await.is_err() {
         eprintln!("gestion accion=recuperar-limpieza resultado=pendiente");
@@ -93,9 +87,7 @@ async fn main() {
         .route("/callback", get(auth::callback))
         .route("/logout", post(logout))
         .with_state(cfg);
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080")
-        .await
-        .expect("puerto 8080");
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.expect("puerto 8080");
     println!("panel escuchando en :8080");
     axum::serve(listener, app).await.expect("servidor");
 }
@@ -123,18 +115,11 @@ async fn tls_ask(State(cfg): State<Arc<Config>>, Query(ask): Query<Ask>) -> Stat
         let url = cfg.app_url(&a.name, a.port);
         reqwest::Url::parse(&url).is_ok_and(|u| u.host_str() == Some(ask.domain.as_str()))
     });
-    if exists {
-        StatusCode::OK
-    } else {
-        StatusCode::NOT_FOUND
-    }
+    if exists { StatusCode::OK } else { StatusCode::NOT_FOUND }
 }
 
 pub fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 async fn index(State(cfg): State<Arc<Config>>, headers: HeaderMap) -> Response {
@@ -156,15 +141,9 @@ struct Logout {
     csrf: String,
 }
 
-async fn logout(
-    State(cfg): State<Arc<Config>>,
-    headers: HeaderMap,
-    Form(form): Form<Logout>,
-) -> Response {
+async fn logout(State(cfg): State<Arc<Config>>, headers: HeaderMap, Form(form): Form<Logout>) -> Response {
     match auth::session(&cfg, &headers) {
-        Some(s) if same_origin(&headers) && s.csrf == form.csrf => {
-            auth::end_session(&cfg, &headers)
-        }
+        Some(s) if same_origin(&headers) && s.csrf == form.csrf => auth::end_session(&cfg, &headers),
         _ => StatusCode::FORBIDDEN.into_response(),
     }
 }
@@ -212,10 +191,7 @@ async fn delete_app(
         return fail(StatusCode::FORBIDDEN, "Sesión no válida: vuelve a entrar");
     }
     if !create::valid_name(&name) || form.confirm.trim() != name {
-        return fail(
-            StatusCode::BAD_REQUEST,
-            "El nombre no coincide: no se ha borrado nada",
-        );
+        return fail(StatusCode::BAD_REQUEST, "El nombre no coincide: no se ha borrado nada");
     }
 
     let target = name.clone();
@@ -224,10 +200,7 @@ async fn delete_app(
         delete::delete_app(&cfg, &target).await
     });
     match task.await {
-        Ok(Ok(())) => (
-            StatusCode::OK,
-            page(&format!("<p>App {name} borrada.</p>{back}")),
-        ),
+        Ok(Ok(())) => (StatusCode::OK, page(&format!("<p>App {name} borrada.</p>{back}"))),
         Ok(Err(e)) => fail(StatusCode::BAD_GATEWAY, &e),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
@@ -255,10 +228,7 @@ async fn new_app(
     }
     let name = form.name.trim().to_ascii_lowercase();
     if !create::valid_name(&name) {
-        return fail(
-            StatusCode::BAD_REQUEST,
-            "Nombre no válido: minúsculas, números y guiones",
-        );
+        return fail(StatusCode::BAD_REQUEST, "Nombre no válido: minúsculas, números y guiones");
     }
 
     // En una tarea aparte: si el navegador se cierra, el alta (o su deshacer) termina igual.

@@ -64,11 +64,7 @@ pub fn snippet(url: &str) -> String {
 
 fn app_card(cfg: &Config, app: &App, csrf: &str) -> String {
     let url = cfg.app_url(&app.name, app.port);
-    let (class, state) = if app.status.starts_with("Up") {
-        ("pill up", "En marcha")
-    } else {
-        ("pill", "Parada")
-    };
+    let (class, state) = if app.status.starts_with("Up") { ("pill up", "En marcha") } else { ("pill", "Parada") };
     format!(
         "<article class=card><div class=title><strong>{name}</strong>\
          <span class=\"{class}\" title=\"{status}\">{state}</span></div>\
@@ -91,12 +87,7 @@ fn app_card(cfg: &Config, app: &App, csrf: &str) -> String {
     )
 }
 
-pub fn index(
-    cfg: &Config,
-    apps: Result<Vec<App>, String>,
-    email: &str,
-    csrf: &str,
-) -> Html<String> {
+pub fn index(cfg: &Config, apps: Result<Vec<App>, String>, email: &str, csrf: &str) -> Html<String> {
     let admin = format!("{}/admin", escape(&cfg.rauthy_public));
     let nav = format!(
         "<nav><a href=\"{admin}/users\" target=_blank rel=noopener>Usuarios</a>\
@@ -107,14 +98,10 @@ pub fn index(
         escape(email)
     );
     let list = match apps {
-        Ok(apps) if apps.is_empty() => {
-            "<div class=card>Todavía no hay apps. Crea la primera abajo.</div>".into()
-        }
+        Ok(apps) if apps.is_empty() => "<div class=card>Todavía no hay apps. Crea la primera abajo.</div>".into(),
         Ok(mut apps) => {
             apps.sort_by(|a, b| a.name.cmp(&b.name));
-            apps.iter()
-                .map(|a| app_card(cfg, a, csrf))
-                .collect::<String>()
+            apps.iter().map(|a| app_card(cfg, a, csrf)).collect::<String>()
         }
         Err(e) => format!("<div class=\"card danger\">{}</div>", escape(&e)),
     };

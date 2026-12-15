@@ -31,15 +31,8 @@ pub struct App {
 pub async fn list_apps(network: &str) -> Result<Vec<App>, String> {
     let in_network = format!("network={network}");
     let out = docker(&[
-        "ps",
-        "-a",
-        "--no-trunc",
-        "--filter",
-        "label=suite.app",
-        "--filter",
-        &in_network,
-        "--format",
-        "{{.ID}}|{{.Label \"suite.app\"}}|{{.Label \"suite.port\"}}|{{.Status}}",
+        "ps", "-a", "--no-trunc", "--filter", "label=suite.app", "--filter", &in_network,
+        "--format", "{{.ID}}|{{.Label \"suite.app\"}}|{{.Label \"suite.port\"}}|{{.Status}}",
     ])
     .await?;
     Ok(out
