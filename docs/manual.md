@@ -78,7 +78,8 @@ sus datos**; solo se recuperan desde una copia anterior.
 
 ## Conectar otras aplicaciones
 
-Cualquier aplicación con login OIDC puede usar Rauthy, sin PocketBase.
+Cualquier aplicación con login OIDC puede usar Rauthy, sin PocketBase. Los detalles técnicos están en el
+[manual de integración](integracion.md).
 
 1. *Clients → nuevo cliente:* confidencial, con la dirección de retorno que indique la aplicación.
 2. En la aplicación:
