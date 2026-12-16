@@ -25,3 +25,7 @@ form.inline label{margin:0}
 td.email{max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .detail-grid.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 @media(max-width:700px){.detail-grid.even{grid-template-columns:1fr}}
+.card form>.hint+button,.card form>textarea+button,.card form>input+button{margin-top:16px;margin-left:0}
+.card form.inline>button{margin-top:0}
+.card form>.hint{margin-bottom:0}
+.card td form>input+button,.card td form>button{margin-top:0}
