@@ -152,6 +152,15 @@ Estado (2026-12-16): código hecho en la rama `feat/panel-unificado`, sin desple
 
 ### Fase 2. Usuarios
 
+Estado (2026-12-16): código hecho en `feat/panel-unificado`, sin desplegar. Pestaña Usuarios con listado de todos los usuarios de Rauthy (estado, acceso a la app, último acceso), invitación por correo y desactivar/reactivar. Decisiones:
+
+- **El vínculo con los usuarios de PocketBase se aplaza a la fase 3.** Leerlos exige un superusuario temporal (`docker exec`) en cada carga de página, y una página que lee no debe tener efectos. La sesión reutilizable de la fase 3 lo resuelve.
+- Invitar crea la cuenta **sin roles**, en español y, si la app tiene grupo y se marca la casilla, dentro de ese grupo (el que se llama igual que el prefijo, o el primero que lo cumple).
+- No se puede desactivar a administradores de Rauthy (`rauthy_admin`) ni la cuenta con la que se entra en el panel.
+- Un correo duplicado devuelve `406` con `UNIQUE constraint on: 'email'` (comprobado en Rauthy 0.38.3), no un 400.
+- Sin reenvío de invitación ni borrado de usuarios: la clave del panel no tiene `Users: delete` y se mantiene así.
+- Los mensajes de éxito salen en verde y los de error en rojo en todas las pestañas.
+
 - Listado, invitación, desactivación y vínculo con registros de PocketBase.
 - Pruebas: invitar a un email existente, a uno nuevo, con y sin SMTP, desactivar a alguien con sesión
   abierta en una app.

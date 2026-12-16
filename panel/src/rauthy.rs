@@ -38,6 +38,12 @@ pub fn friendly(error: &str) -> String {
         let needed: String = error[i + 8..].chars().take_while(|c| !matches!(c, '"' | '}' | '\\')).collect();
         return format!("La clave del panel en Rauthy no tiene permiso: necesita {}.", needed.trim());
     }
+    if error.contains("UNIQUE constraint") || error.contains("already in use") {
+        return "Ese correo ya tiene cuenta. Dale acceso desde la pestaña Acceso.".into();
+    }
+    if error.contains("respondió 400") {
+        return "Rauthy ha rechazado los datos; revisa el correo.".into();
+    }
     if error.contains("respondió 404") {
         return "Rauthy no encuentra ese usuario, grupo o cliente.".into();
     }
@@ -141,6 +147,114 @@ pub async fn access(cfg: &Config, app: &str) -> Result<Access, String> {
     Ok(Access { prefix, redirects, groups, members: members_by_group, candidates })
 }
 
+/// Usuario con los datos que necesita la pestaña Usuarios.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Detail {
+    pub user: User,
+    pub enabled: bool,
+    pub verified: bool,
+    pub roles: Vec<String>,
+    pub groups: Vec<String>,
+}
+
+pub struct Directory {
+    pub prefix: Option<String>,
+    pub users: Vec<Detail>,
+    /// Hay más usuarios de los que se muestran.
+    pub truncated: bool,
+}
+
+/// Máximo de usuarios que se detallan (una petición a Rauthy por usuario).
+pub const DIRECTORY_LIMIT: usize = 100;
+
+pub fn detail_of(v: &Value) -> Detail {
+    let strings = |key: &str| list(v[key].clone()).iter().filter_map(|s| s.as_str().map(String::from)).collect();
+    Detail {
+        user: user_of(v),
+        enabled: v["enabled"].as_bool().unwrap_or(true),
+        verified: v["email_verified"].as_bool().unwrap_or(false),
+        roles: strings("roles"),
+        groups: strings("groups"),
+    }
+}
+
+pub async fn detail(cfg: &Config, id: &str) -> Result<Detail, String> {
+    Ok(detail_of(&rauthy(cfg, Method::GET, &format!("/users/{id}"), None).await?))
+}
+
+pub async fn directory(cfg: &Config, app: &str) -> Result<Directory, String> {
+    let prefix = prefix_of(&client(cfg, app).await?);
+    let all = users(cfg).await?;
+    let truncated = all.len() > DIRECTORY_LIMIT;
+    let mut users = Vec::new();
+    for u in all.iter().take(DIRECTORY_LIMIT) {
+        users.push(detail(cfg, &u.id).await?);
+    }
+    Ok(Directory { prefix, users, truncated })
+}
+
+/// ¿Puede entrar en la app? Sin restricción de grupo, entra cualquiera.
+pub fn has_access(groups: &[String], prefix: Option<&str>) -> bool {
+    prefix.is_none_or(|p| groups.iter().any(|g| g.starts_with(p)))
+}
+
+/// Cuenta creada y sin entrar nunca: sigue esperando que el usuario use su correo de alta.
+pub fn invitation_pending(d: &Detail) -> bool {
+    !d.verified && d.user.last_login.is_none()
+}
+
+/// Desactivar es global: se impide dejar fuera a un administrador de Rauthy o a uno mismo.
+pub fn can_disable(d: &Detail, admin_email: &str) -> Result<(), &'static str> {
+    if d.roles.iter().any(|r| r == "rauthy_admin") {
+        return Err("No se puede desactivar a un administrador de Rauthy desde el panel.");
+    }
+    if d.user.email.eq_ignore_ascii_case(admin_email) {
+        return Err("No puedes desactivar tu propia cuenta.");
+    }
+    Ok(())
+}
+
+pub fn valid_email(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else { return false };
+    email.len() <= 254
+        && !local.is_empty()
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains('@')
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control() || "<>\",;()".contains(c))
+}
+
+/// Crea la cuenta sin contraseña: Rauthy envía por correo el enlace para fijarla.
+pub async fn invite(cfg: &Config, email: &str, groups: &[String]) -> Result<User, String> {
+    let created = rauthy(
+        cfg,
+        Method::POST,
+        "/users",
+        Some(json!({"email": email, "language": "es", "roles": [], "groups": groups})),
+    )
+    .await?;
+    Ok(user_of(&created))
+}
+
+pub async fn set_enabled(cfg: &Config, id: &str, enabled: bool) -> Result<(), String> {
+    rauthy(
+        cfg,
+        Method::PATCH,
+        &format!("/users/{id}"),
+        Some(json!({"put": [{"key": "enabled", "value": enabled}], "del": []})),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Grupo al que se añade a un usuario invitado: el que se llama igual que el prefijo o, si no
+/// existe, el primero que lo cumple.
+pub fn invite_group<'a>(groups: &'a [Group], prefix: &str) -> Option<&'a Group> {
+    let found = matching(groups, prefix);
+    found.iter().find(|g| g.name == prefix).or(found.first()).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,5 +305,62 @@ mod tests {
         assert_eq!(prefix_of(&json!({"restrict_group_prefix": ""})), None);
         assert_eq!(prefix_of(&json!({"restrict_group_prefix": null})), None);
         assert_eq!(prefix_of(&json!({"restrict_group_prefix": "x-users"})), Some("x-users".into()));
+    }
+
+    fn detail(email: &str, roles: &[&str], enabled: bool, verified: bool, login: Option<i64>) -> Detail {
+        Detail {
+            user: User { id: "u1".into(), email: email.into(), name: String::new(), last_login: login },
+            enabled, verified,
+            roles: roles.iter().map(|r| r.to_string()).collect(),
+            groups: vec![],
+        }
+    }
+
+    #[test]
+    fn acceso_a_la_app_segun_el_prefijo() {
+        let groups = vec!["user".to_string(), "x-users".to_string()];
+        assert!(has_access(&groups, None));
+        assert!(has_access(&groups, Some("x-users")));
+        assert!(has_access(&groups, Some("x-")));
+        assert!(!has_access(&groups, Some("y-users")));
+        assert!(!has_access(&[], Some("x-users")));
+    }
+
+    #[test]
+    fn invitacion_pendiente_solo_si_nunca_entro_ni_verifico() {
+        assert!(invitation_pending(&detail("a@x.es", &[], true, false, None)));
+        assert!(!invitation_pending(&detail("a@x.es", &[], true, true, None)));
+        assert!(!invitation_pending(&detail("a@x.es", &[], true, false, Some(5))));
+    }
+
+    #[test]
+    fn no_se_desactiva_a_admins_ni_a_uno_mismo() {
+        assert!(can_disable(&detail("a@x.es", &[], true, true, None), "yo@x.es").is_ok());
+        assert!(can_disable(&detail("a@x.es", &["admin", "rauthy_admin"], true, true, None), "yo@x.es").is_err());
+        assert!(can_disable(&detail("Yo@X.es", &[], true, true, None), "yo@x.es").is_err());
+    }
+
+    #[test]
+    fn correos_validos_e_invalidos() {
+        for ok in ["a@b.es", "nombre.apellido+x@dominio.com"] {
+            assert!(valid_email(ok), "{ok}");
+        }
+        for bad in ["", "a", "a@", "@b.es", "a@b", "a b@c.es", "a@b..", "a@@b.es", "a@b.es,c@d.es", "<a>@b.es", "a@.es"] {
+            assert!(!valid_email(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn grupo_de_invitacion_prefiere_el_nombre_exacto() {
+        let groups = [g("x-users-extra"), g("x-users"), g("otro")];
+        assert_eq!(invite_group(&groups, "x-users").map(|g| g.name.as_str()), Some("x-users"));
+        assert_eq!(invite_group(&groups, "x-").map(|g| g.name.as_str()), Some("x-users-extra"));
+        assert!(invite_group(&groups, "zz").is_none());
+    }
+
+    #[test]
+    fn correo_duplicado_tiene_mensaje_propio() {
+        assert!(friendly(r#"/auth/v1/users respondió 406 Not Acceptable: {"error":"NotAccepted","message":"UNIQUE constraint on: 'email'"}"#).contains("ya tiene cuenta"));
+        assert!(friendly("E-Mail is already in use").contains("ya tiene cuenta"));
     }
 }

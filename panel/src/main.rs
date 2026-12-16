@@ -87,6 +87,7 @@ async fn main() {
         .route("/apps/{name}", get(app_detail))
         .route("/apps/{name}/key", post(manage_key))
         .route("/apps/{name}/acceso", get(app_access).post(change_access))
+        .route("/apps/{name}/usuarios", get(app_users).post(change_users))
         .route("/apps/{name}/avanzado", get(app_advanced))
         .nest("/api/v1", api::secured(cfg.clone()))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
@@ -248,6 +249,103 @@ async fn change_access(
             (status, [(header::CACHE_CONTROL, "no-store")],
                 views::acceso(&cfg, &app, &session.email, &session.csrf, &data, Some((true, message)))).into_response()
         }
+    }
+}
+
+async fn app_users(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Query(query): Query<AccessQuery>,
+) -> Response {
+    let Some(session) = auth::session(&cfg, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    let app = match find_app(&cfg, &name).await {
+        Ok(app) => app,
+        Err(response) => return response,
+    };
+    let data = rauthy::directory(&cfg, &app.name).await.map_err(|e| rauthy::friendly(&e));
+    let notice = query.ok.as_deref().and_then(views::flash).map(|m| (false, m.to_string()));
+    ([(header::CACHE_CONTROL, "no-store")], views::usuarios(&cfg, &app, &session.email, &session.csrf, &data, notice)).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct UsersForm {
+    csrf: String,
+    action: String,
+    user: Option<String>,
+    email: Option<String>,
+    access: Option<String>,
+}
+
+async fn change_users(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Form(form): Form<UsersForm>,
+) -> Response {
+    let session = auth::session(&cfg, &headers);
+    if let Err(message) = key_form_error(session.as_ref().map(|s| s.csrf.as_str()), &form.csrf, same_origin(&headers)) {
+        return (StatusCode::FORBIDDEN, [(header::CACHE_CONTROL, "no-store")], page(message)).into_response();
+    }
+    let session = session.expect("key_form_error exige sesión");
+    let app = match find_app(&cfg, &name).await {
+        Ok(app) => app,
+        Err(response) => return response,
+    };
+    let _guard = cfg.lock.lock().await;
+    let result = apply_users(&cfg, &app, &form, &session.email).await;
+    eprintln!(
+        "gestion app={} accion=usuarios-{} admin={} resultado={}",
+        app.name, form.action.chars().take(12).collect::<String>(), session.email,
+        if result.is_ok() { "ok" } else { "error" }
+    );
+    match result {
+        Ok(code) => Redirect::to(&format!("/apps/{}/usuarios?ok={code}", app.name)).into_response(),
+        Err((status, message)) => {
+            let data = rauthy::directory(&cfg, &app.name).await.map_err(|e| rauthy::friendly(&e));
+            (status, [(header::CACHE_CONTROL, "no-store")],
+                views::usuarios(&cfg, &app, &session.email, &session.csrf, &data, Some((true, message)))).into_response()
+        }
+    }
+}
+
+async fn apply_users(cfg: &Config, app: &docker::App, form: &UsersForm, admin_email: &str) -> Result<&'static str, Failure> {
+    match form.action.as_str() {
+        "invite" => {
+            let email = form.email.as_deref().unwrap_or_default().trim().to_lowercase();
+            if !rauthy::valid_email(&email) {
+                return Err(bad("Correo no válido."));
+            }
+            let mut groups = Vec::new();
+            if form.access.is_some() {
+                let client = rauthy::client(cfg, &app.name).await.map_err(upstream)?;
+                if let Some(prefix) = rauthy::prefix_of(&client) {
+                    let all = rauthy::groups(cfg).await.map_err(upstream)?;
+                    match rauthy::invite_group(&all, &prefix) {
+                        Some(group) => groups.push(group.name.clone()),
+                        None => return Err(bad("No existe ningún grupo para dar acceso a esta app. Créalo antes en Rauthy.")),
+                    }
+                }
+            }
+            rauthy::invite(cfg, &email, &groups).await.map_err(upstream)?;
+            Ok("invited")
+        }
+        "enable" | "disable" => {
+            let enable = form.action == "enable";
+            let id = form.user.as_deref().unwrap_or_default();
+            if !rauthy::valid_id(id) {
+                return Err(bad("Usuario no válido."));
+            }
+            if !enable {
+                let target = rauthy::detail(cfg, id).await.map_err(upstream)?;
+                rauthy::can_disable(&target, admin_email).map_err(bad)?;
+            }
+            rauthy::set_enabled(cfg, id, enable).await.map_err(upstream)?;
+            Ok(if enable { "enabled" } else { "disabled" })
+        }
+        _ => Err(bad("Acción no válida.")),
     }
 }
 

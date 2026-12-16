@@ -64,7 +64,7 @@ pub fn detail(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> 
 }
 
 fn tabs(name: &str, current: &str) -> String {
-    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("avanzado", "Avanzado", "/avanzado")];
+    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("avanzado", "Avanzado", "/avanzado")];
     let links = items.iter().map(|(id, label, path)| {
         let aria = if *id == current { r#" aria-current="page""# } else { "" };
         format!(r#"<a href="/apps/{name}{path}"{aria}>{label}</a>"#)
@@ -85,6 +85,9 @@ pub fn flash(code: &str) -> Option<&'static str> {
         "remove" => "Usuario quitado del grupo.",
         "group" => "Restricción de grupo actualizada.",
         "redirects" => "Retornos actualizados.",
+        "invited" => "Invitación enviada: el usuario recibirá un correo para fijar su contraseña.",
+        "enabled" => "Cuenta reactivada.",
+        "disabled" => "Cuenta desactivada.",
         _ => return None,
     })
 }
@@ -117,10 +120,7 @@ pub fn acceso(
 ) -> Html<String> {
     let name = escape(&app.name);
     let csrf_field = format!(r#"<input name="csrf" type="hidden" value="{}">"#, escape(csrf));
-    let note = notice.map(|(error, text)| {
-        let class = if error { "notice danger" } else { "notice" };
-        format!(r#"<p class="{class}" role="{}">{}</p>"#, if error { "alert" } else { "status" }, escape(&text))
-    }).unwrap_or_default();
+    let note = notice_html(notice);
     let body = match data {
         Err(e) => format!(r#"<div class="card danger" role="alert">{}</div>"#, escape(e)),
         Ok(a) => {
@@ -185,6 +185,15 @@ mod tests {
     }
 
     #[test]
+    fn exito_en_verde_y_error_en_rojo() {
+        let ok = notice_html(Some((false, "Hecho <b>".into())));
+        assert!(ok.contains(r#"class="notice ok""#) && ok.contains("&lt;b&gt;"));
+        let error = notice_html(Some((true, "Mal".into())));
+        assert!(error.contains(r#"class="notice danger""#) && error.contains(r#"role="alert""#));
+        assert_eq!(notice_html(None), "");
+    }
+
+    #[test]
     fn la_pestana_activa_se_marca() {
         let html = tabs("demo", "acceso");
         assert_eq!(html.matches("aria-current").count(), 1);
@@ -197,4 +206,62 @@ mod tests {
         let html = option_users(&[u]);
         assert!(html.contains("&lt;b&gt;@x") && !html.contains("<b>"));
     }
+}
+
+/// Mensaje tras una acción: verde si fue bien, rojo si falló. El texto se escapa aquí.
+fn notice_html(notice: Option<(bool, String)>) -> String {
+    notice.map(|(error, text)| {
+        let (class, role) = if error { ("notice danger", "alert") } else { ("notice ok", "status") };
+        format!(r#"<p class="{class}" role="{role}">{}</p>"#, escape(&text))
+    }).unwrap_or_default()
+}
+
+pub fn usuarios(
+    cfg: &Config, app: &App, email: &str, csrf: &str,
+    data: &Result<crate::rauthy::Directory, String>, notice: Option<(bool, String)>,
+) -> Html<String> {
+    use crate::rauthy::{can_disable, has_access, invitation_pending};
+    let name = escape(&app.name);
+    let csrf_field = format!(r#"<input name="csrf" type="hidden" value="{}">"#, escape(csrf));
+    let body = match data {
+        Err(e) => format!(r#"<div class="card danger" role="alert">{}</div>"#, escape(e)),
+        Ok(d) => {
+            let rows = d.users.iter().map(|u| {
+                let (state, class) = if !u.enabled {
+                    ("Desactivada", "state-off")
+                } else if invitation_pending(u) {
+                    ("Invitación pendiente", "state-wait")
+                } else {
+                    ("Activa", "state-ok")
+                };
+                let access = match (&d.prefix, has_access(&u.groups, d.prefix.as_deref())) {
+                    (None, _) => "Todos (la app no tiene grupo)",
+                    (_, true) => "Sí",
+                    (_, false) => "No",
+                };
+                let action = if !u.enabled {
+                    ("enable", "Reactivar")
+                } else {
+                    ("disable", "Desactivar")
+                };
+                let button = if u.enabled && can_disable(u, email).is_err() {
+                    r#"<span class="muted">—</span>"#.to_string()
+                } else {
+                    format!(r#"<form method="post" action="/apps/{name}/usuarios">{csrf_field}<input name="action" type="hidden" value="{}"><input name="user" type="hidden" value="{}"><button>{}</button></form>"#, action.0, escape(&u.user.id), action.1)
+                };
+                format!(r#"<tr><td>{}</td><td>{}</td><td class="{class}">{state}</td><td>{access}</td><td>{}</td><td>{button}</td></tr>"#,
+                    escape(&u.user.email), escape(&u.user.name), date(u.user.last_login))
+            }).collect::<String>();
+            let rows = if rows.is_empty() { r#"<tr><td colspan="6" class="muted">Todavía no hay usuarios.</td></tr>"#.to_string() } else { rows };
+            let more = if d.truncated { format!(r#"<p class="hint">Se muestran los primeros {} usuarios.</p>"#, crate::rauthy::DIRECTORY_LIMIT) } else { String::new() };
+            let grant = if d.prefix.is_some() {
+                r#"<label class="check"><input type="checkbox" name="access" value="1" checked> Dar acceso a esta app</label>"#
+            } else {
+                r#"<p class="hint">Esta app no tiene grupo exigido: el usuario podrá entrar en cuanto fije su contraseña.</p>"#
+            };
+            format!(r#"<div class="detail-grid"><div><section class="card"><h2>Usuarios de Rauthy</h2><p class="muted">Son los usuarios de todo el servidor, no solo de esta app. La columna Acceso indica si pueden entrar en <strong>{name}</strong>; se cambia en la pestaña <a href="/apps/{name}/acceso">Acceso</a>.</p><div class="table-scroll"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Estado</th><th>Acceso</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>{more}<p class="hint">Desactivar una cuenta le impide entrar en <strong>todas</strong> las apps. No se puede desactivar a los administradores de Rauthy ni a tu propia cuenta.</p></section></div><div><section class="card"><h2>Invitar</h2><form method="post" action="/apps/{name}/usuarios">{csrf_field}<input name="action" type="hidden" value="invite"><label for="invite-email">Correo</label><input id="invite-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant}<p class="hint">Rauthy envía un correo con un enlace para que la persona fije su contraseña.</p><button class="primary">Invitar</button></form></section></div></div>"#)
+        }
+    };
+    let page = format!("{}{}{body}", app_header(cfg, app, "usuarios"), notice_html(notice));
+    authenticated(cfg, email, csrf, &page)
 }

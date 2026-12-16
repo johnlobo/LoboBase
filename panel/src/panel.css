@@ -9,3 +9,9 @@ form.inline label{font-size:13px;color:var(--muted)}
 select,input[list],textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:white;max-width:100%}
 textarea{width:100%;font-family:ui-monospace,monospace;font-size:13px}
 td form{margin:0}td button{padding:4px 10px}
+.notice{margin:0 0 18px;border:1px solid var(--line)}
+.notice.ok{background:#e8f6ee;color:#14532d;border-color:#b7e2c8}
+.notice.danger{background:#fdecef;color:#8f1d33;border-color:#efcbd1}
+.state-ok{color:#14532d}.state-off{color:var(--danger)}.state-wait{color:#8a5a00}
+label.check{display:flex;gap:8px;align-items:center;margin:10px 0}
+input[type=email]{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}

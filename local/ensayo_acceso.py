@@ -57,9 +57,26 @@ call("PATCH", f"/users/{uid}", {"put": [{"key": "groups", "value": ["user"]}], "
 check(call("GET", f"/users/{uid}")["groups"] == ["user"], "PATCH quita el grupo")
 check(call("GET", f"/groups/{g['id']}/users") == [], "el grupo queda sin miembros")
 
+# Pestaña Usuarios: invitar (sin roles, en español, ya dentro del grupo) y desactivar/reactivar.
+inv_email = f"invitado-{tag}@example.test"
+inv = call("POST", "/users", {"email": inv_email, "language": "es", "roles": [], "groups": [group]})
+d = call("GET", f"/users/{inv['id']}")
+check(d["roles"] == [] and d["groups"] == [group], "invitación sin roles y dentro del grupo")
+check(d["email_verified"] is False and d.get("last_login") is None, "invitación pendiente: sin verificar y sin acceso")
+check(d["language"] in ("es", "Es", "ES"), "idioma es")
+dup = call("POST", "/users", {"email": inv_email, "language": "es", "roles": [], "groups": []}, expect=406)
+print("     respuesta por correo duplicado:", json.dumps(dup)[:200])
+check("UNIQUE constraint" in json.dumps(dup), "el correo duplicado se reconoce por «UNIQUE constraint» (lo usa friendly())")
+call("PATCH", f"/users/{inv['id']}", {"put": [{"key": "enabled", "value": False}], "del": []})
+check(call("GET", f"/users/{inv['id']}")["enabled"] is False, "PATCH desactiva la cuenta")
+call("PATCH", f"/users/{inv['id']}", {"put": [{"key": "enabled", "value": True}], "del": []})
+check(call("GET", f"/users/{inv['id']}")["enabled"] is True, "PATCH reactiva la cuenta")
+check(call("GET", f"/users/{inv['id']}")["groups"] == [group], "desactivar y reactivar conserva los grupos")
+
 # Una ruta no permitida a la clave del panel (no tiene Users: delete).
 call("DELETE", f"/users/{uid}", expect=403)
 check(True, "DELETE /users/{id} responde 403 con la clave del panel")
 
+call("PATCH", f"/users/{inv['id']}", {"put": [{"key": "groups", "value": []}], "del": []})
 call("DELETE", f"/groups/{g['id']}")
 print("\nTodo correcto. El usuario de prueba queda en el Rauthy local (sin Users: delete).")
