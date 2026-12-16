@@ -634,3 +634,73 @@ mod key_form_tests {
         assert!(key_form_error(Some("current"), "current", true).is_ok());
     }
 }
+
+/// Vuelca el HTML de las pestañas con datos de ejemplo para revisarlas con un navegador:
+/// `UI_DUMP=/ruta cargo test volcar_vistas -- --ignored`
+#[cfg(test)]
+mod ui_dump {
+    use super::*;
+    use rauthy::{Access, Detail, Directory, Group, User};
+
+    fn user(id: &str, email: &str, name: &str, login: Option<i64>) -> User {
+        User { id: id.into(), email: email.into(), name: name.into(), last_login: login }
+    }
+    fn detail(u: User, enabled: bool, verified: bool, roles: &[&str], groups: &[&str]) -> Detail {
+        Detail {
+            user: u, enabled, verified,
+            roles: roles.iter().map(|s| s.to_string()).collect(),
+            groups: groups.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn volcar_vistas() {
+        let dir = std::path::PathBuf::from(std::env::var("UI_DUMP").expect("UI_DUMP"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = Config {
+            keys: std::sync::Mutex::new(keys::Store::open(dir.join("keys")).unwrap()),
+            limits: Default::default(),
+            rauthy_url: "http://rauthy".into(),
+            rauthy_public: "https://id.example.test/auth/v1".into(),
+            rauthy_key: String::new(),
+            panel_url: "https://panel.example.test".into(),
+            client_secret: String::new(),
+            admins: vec![],
+            store: Default::default(),
+            network: "n".into(),
+            pb_image: "i".into(),
+            admin_email: "a@example.test".into(),
+            first_port: 8100,
+            http: reqwest::Client::new(),
+            lock: Default::default(),
+            app_url_template: Some("https://{name}.apps.example.test".into()),
+        };
+        let app = docker::App { id: "0".repeat(64), name: "ensayo1".into(), port: 8100, status: "Up 2 hours".into() };
+        let long = "una.direccion.de.correo.bastante.larga@subdominio.dominio-largo.example.test";
+        let access = Access {
+            prefix: Some("ensayo1-users".into()),
+            redirects: vec!["https://ensayo1.apps.example.test/".into(), "https://otra.example.test/entrada".into()],
+            groups: vec![Group { id: "g1".into(), name: "ensayo1-users".into() }],
+            members: vec![(
+                Group { id: "g1".into(), name: "ensayo1-users".into() },
+                vec![user("a1", "ana@example.test", "Ana", Some(1_797_458_548)), user("a2", long, "Nombre Apellido Largo", None)],
+            )],
+            candidates: vec![user("a3", "luis@example.test", "Luis", None), user("a4", long, "", None)],
+        };
+        let write = |name: &str, html: axum::response::Html<String>| std::fs::write(dir.join(name), html.0).unwrap();
+        write("acceso.html", views::acceso(&cfg, &app, "admin@example.test", "csrf", &Ok(access), Some((false, "Usuario añadido al grupo.".into()))));
+        let directory = Directory {
+            prefix: Some("ensayo1-users".into()),
+            truncated: false,
+            users: vec![
+                detail(user("a1", "ana@example.test", "Ana", Some(1_797_458_548)), true, true, &[], &["ensayo1-users"]),
+                detail(user("a2", long, "Nombre Apellido Largo", None), true, false, &[], &["ensayo1-users"]),
+                detail(user("a3", "luis@example.test", "Luis", Some(1_790_000_000)), false, true, &[], &[]),
+                detail(user("a4", "admin@example.test", "Admin", Some(1_797_000_000)), true, true, &["rauthy_admin"], &["admin"]),
+            ],
+        };
+        write("usuarios.html", views::usuarios(&cfg, &app, "admin@example.test", "csrf", &Ok(directory), Some((false, "Invitación enviada: el usuario recibirá un correo para fijar su contraseña.".into()))));
+        write("usuarios-error.html", views::usuarios(&cfg, &app, "admin@example.test", "csrf", &Err("Rauthy no responde".into()), Some((true, "Ese correo ya tiene cuenta. Dale acceso desde la pestaña Acceso.".into()))));
+    }
+}

@@ -15,3 +15,13 @@ td form{margin:0}td button{padding:4px 10px}
 .state-ok{color:#14532d}.state-off{color:var(--danger)}.state-wait{color:#8a5a00}
 label.check{display:flex;gap:8px;align-items:center;margin:10px 0}
 input[type=email]{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+table.compact th,table.compact td{white-space:nowrap;padding:10px 14px}
+label.check{white-space:nowrap}
+label.check input{width:auto;flex:none;margin:0}
+form.inline input,form.inline select{width:auto;flex:0 1 auto;margin:0}
+form.inline input[type=email]{flex:1 1 280px;min-width:0}
+form.inline select{min-width:200px}
+form.inline label{margin:0}
+td.email{max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.detail-grid.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:700px){.detail-grid.even{grid-template-columns:1fr}}

@@ -107,6 +107,11 @@ fn date(seconds: Option<i64>) -> String {
     format!("{year}-{month:02}-{day:02}")
 }
 
+/// Correo en una sola línea; si no cabe se recorta y el texto completo queda en el título.
+fn email_cell(email: &str) -> String {
+    format!(r#"<td class="email" title="{0}">{0}</td>"#, escape(email))
+}
+
 fn option_users(users: &[Users]) -> String {
     users.iter().map(|u| format!(r#"<option value="{}">{}</option>"#, escape(&u.id), escape(&u.email))).collect()
 }
@@ -132,10 +137,10 @@ pub fn acceso(
                     } else {
                         a.members.iter().map(|(group, users)| {
                             let rows = users.iter().map(|u| format!(
-                                r#"<tr><td>{}</td><td>{}</td><td>{}</td><td><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="remove"><input name="group" type="hidden" value="{}"><input name="user" type="hidden" value="{}"><button>Quitar</button></form></td></tr>"#,
-                                escape(&u.email), escape(&u.name), date(u.last_login), escape(&group.name), escape(&u.id))).collect::<String>();
+                                r#"<tr>{}<td>{}</td><td>{}</td><td><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="remove"><input name="group" type="hidden" value="{}"><input name="user" type="hidden" value="{}"><button>Quitar</button></form></td></tr>"#,
+                                email_cell(&u.email), escape(&u.name), date(u.last_login), escape(&group.name), escape(&u.id))).collect::<String>();
                             let rows = if rows.is_empty() { r#"<tr><td colspan="4" class="muted">Sin miembros.</td></tr>"#.to_string() } else { rows };
-                            format!(r#"<h3><code>{}</code></h3><div class="table-scroll"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>"#, escape(&group.name))
+                            format!(r#"<h3><code>{}</code></h3><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Nombre</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>"#, escape(&group.name))
                         }).collect::<String>()
                     };
                     let groups = a.members.iter().map(|(g, _)| format!(r#"<option>{}</option>"#, escape(&g.name))).collect::<String>();
@@ -152,7 +157,7 @@ pub fn acceso(
             let base = cfg.app_url(&app.name, app.port);
             let own = [format!("{base}/"), format!("{base}/api/oauth2-redirect")];
             let extra = a.redirects.iter().filter(|u| !own.contains(u)).map(String::as_str).collect::<Vec<_>>().join("\n");
-            format!(r#"<div class="detail-grid"><div><section class="card" id="acceso"><h2>Quién puede entrar</h2>{who}</section></div><div><section class="card"><h2>Grupo exigido</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="group"><label for="group">Prefijo de grupo</label><input id="group" name="group" list="known-groups" value="{}" maxlength="64" autocomplete="off"><datalist id="known-groups">{known}</datalist><p class="hint">Vacío quita la restricción: entraría cualquier usuario de Rauthy. Debe existir un grupo que empiece por este valor.</p><button class="primary">Guardar</button></form></section><section class="card"><h2>Retornos</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="redirects"><label for="redirects">Direcciones adicionales, una por línea</label><textarea id="redirects" name="redirects" rows="5" spellcheck="false">{}</textarea><p class="hint">Guardar <strong>sustituye</strong> esta lista. Siempre se conservan <code>{}</code> y <code>{}</code>. Solo HTTPS o http://localhost, sin comodines.</p><button class="primary">Guardar</button></form></section></div></div>"#, escape(current), escape(&extra), escape(&own[0]), escape(&own[1]))
+            format!(r#"<section class="card" id="acceso"><h2>Quién puede entrar</h2>{who}</section><div class="detail-grid even"><div><section class="card"><h2>Grupo exigido</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="group"><label for="group">Prefijo de grupo</label><input id="group" name="group" list="known-groups" value="{}" maxlength="64" autocomplete="off"><datalist id="known-groups">{known}</datalist><p class="hint">Vacío quita la restricción: entraría cualquier usuario de Rauthy. Debe existir un grupo que empiece por este valor.</p><button class="primary">Guardar</button></form></section></div><div><section class="card"><h2>Retornos</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="redirects"><label for="redirects">Direcciones adicionales, una por línea</label><textarea id="redirects" name="redirects" rows="5" spellcheck="false">{}</textarea><p class="hint">Guardar <strong>sustituye</strong> esta lista. Siempre se conservan <code>{}</code> y <code>{}</code>. Solo HTTPS o http://localhost, sin comodines.</p><button class="primary">Guardar</button></form></section></div></div>"#, escape(current), escape(&extra), escape(&own[0]), escape(&own[1]))
         }
     };
     let page = format!("{}{note}{body}", app_header(cfg, app, "acceso"));
@@ -249,17 +254,17 @@ pub fn usuarios(
                 } else {
                     format!(r#"<form method="post" action="/apps/{name}/usuarios">{csrf_field}<input name="action" type="hidden" value="{}"><input name="user" type="hidden" value="{}"><button>{}</button></form>"#, action.0, escape(&u.user.id), action.1)
                 };
-                format!(r#"<tr><td>{}</td><td>{}</td><td class="{class}">{state}</td><td>{access}</td><td>{}</td><td>{button}</td></tr>"#,
-                    escape(&u.user.email), escape(&u.user.name), date(u.user.last_login))
+                format!(r#"<tr>{}<td>{}</td><td class="{class}">{state}</td><td>{access}</td><td>{}</td><td>{button}</td></tr>"#,
+                    email_cell(&u.user.email), escape(&u.user.name), date(u.user.last_login))
             }).collect::<String>();
             let rows = if rows.is_empty() { r#"<tr><td colspan="6" class="muted">Todavía no hay usuarios.</td></tr>"#.to_string() } else { rows };
             let more = if d.truncated { format!(r#"<p class="hint">Se muestran los primeros {} usuarios.</p>"#, crate::rauthy::DIRECTORY_LIMIT) } else { String::new() };
-            let grant = if d.prefix.is_some() {
-                r#"<label class="check"><input type="checkbox" name="access" value="1" checked> Dar acceso a esta app</label>"#
+            let (grant, grant_note) = if d.prefix.is_some() {
+                (r#"<label class="check"><input type="checkbox" name="access" value="1" checked> Dar acceso a esta app</label>"#, "")
             } else {
-                r#"<p class="hint">Esta app no tiene grupo exigido: el usuario podrá entrar en cuanto fije su contraseña.</p>"#
+                ("", r#"<p class="hint">Esta app no tiene grupo exigido: el usuario podrá entrar en cuanto fije su contraseña.</p>"#)
             };
-            format!(r#"<div class="detail-grid"><div><section class="card"><h2>Usuarios de Rauthy</h2><p class="muted">Son los usuarios de todo el servidor, no solo de esta app. La columna Acceso indica si pueden entrar en <strong>{name}</strong>; se cambia en la pestaña <a href="/apps/{name}/acceso">Acceso</a>.</p><div class="table-scroll"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Estado</th><th>Acceso</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>{more}<p class="hint">Desactivar una cuenta le impide entrar en <strong>todas</strong> las apps. No se puede desactivar a los administradores de Rauthy ni a tu propia cuenta.</p></section></div><div><section class="card"><h2>Invitar</h2><form method="post" action="/apps/{name}/usuarios">{csrf_field}<input name="action" type="hidden" value="invite"><label for="invite-email">Correo</label><input id="invite-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant}<p class="hint">Rauthy envía un correo con un enlace para que la persona fije su contraseña.</p><button class="primary">Invitar</button></form></section></div></div>"#)
+            format!(r#"<section class="card"><h2>Invitar</h2><form method="post" action="/apps/{name}/usuarios" class="inline">{csrf_field}<input name="action" type="hidden" value="invite"><label for="invite-email">Correo</label><input id="invite-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant}<button class="primary">Invitar</button></form>{grant_note}<p class="hint">Rauthy envía un correo con un enlace para que la persona fije su contraseña.</p></section><section class="card"><h2>Usuarios de Rauthy</h2><p class="muted">Son los usuarios de todo el servidor, no solo de esta app. La columna Acceso indica si pueden entrar en <strong>{name}</strong>; se cambia en la pestaña <a href="/apps/{name}/acceso">Acceso</a>.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Nombre</th><th>Estado</th><th>Acceso</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>{more}<p class="hint">Desactivar una cuenta le impide entrar en <strong>todas</strong> las apps. No se puede desactivar a los administradores de Rauthy ni a tu propia cuenta.</p></section>"#)
         }
     };
     let page = format!("{}{}{body}", app_header(cfg, app, "usuarios"), notice_html(notice));
