@@ -32,6 +32,9 @@ apps = f"{args.apps}.{domain}"
 key = {"name": "panel", "access": [
     {"group": "Clients", "access_rights": ["read", "create", "update", "delete"]},
     {"group": "Secrets", "access_rights": ["update"]},
+    # Pestañas Acceso y Usuarios del panel. Sin "delete": borrar usuarios no se delega al panel.
+    {"group": "Users", "access_rights": ["read", "create", "update"]},
+    {"group": "Groups", "access_rights": ["read"]},
 ]}
 enc_id, client_secret = secrets.token_hex(4), secrets.token_hex(32)
 env = {
