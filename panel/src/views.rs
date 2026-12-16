@@ -183,6 +183,58 @@ mod tests {
         assert_eq!(date(Some(951_782_400)), "2000-02-29");
     }
 
+    fn dir(truncated: bool) -> crate::rauthy::Directory {
+        use crate::rauthy::{Detail, User};
+        let d = |email: &str, enabled: bool, groups: &[&str]| Detail {
+            user: User { id: email.into(), email: email.into(), name: String::new(), last_login: None },
+            enabled, verified: true, roles: vec![], groups: groups.iter().map(|g| g.to_string()).collect(),
+        };
+        crate::rauthy::Directory {
+            prefix: Some("x-users".into()),
+            truncated,
+            users: vec![d("ok@x.es", true, &["x-users"]), d("off@x.es", false, &["x-users"]), d("fuera@x.es", true, &["otro"])],
+        }
+    }
+
+    fn app_user(email: &str) -> crate::pb::AppUser {
+        crate::pb::AppUser { email: email.into(), created: "2026-12-16 10:00:00.000Z".into() }
+    }
+
+    #[test]
+    fn cuentas_de_la_app_sin_acceso_con_su_motivo() {
+        let list = [app_user("OK@x.es"), app_user("off@x.es"), app_user("fuera@x.es"), app_user("nadie@x.es")];
+        let found = orphans(&dir(false), &list);
+        let reasons: Vec<_> = found.iter().map(|(e, _, r)| (e.as_str(), *r)).collect();
+        assert_eq!(reasons, [
+            ("off@x.es", "Cuenta desactivada"),
+            ("fuera@x.es", "Sin acceso por grupo"),
+            ("nadie@x.es", "Sin cuenta en Rauthy"),
+        ]);
+        assert_eq!(found[0].1, "2026-12-16");
+    }
+
+    #[test]
+    fn muchas_cuentas_sin_acceso_se_resumen() {
+        let many: Vec<_> = (0..60).map(|i| app_user(&format!("c{i}@x.es"))).collect();
+        let html = orphans_section(&dir(false), &Some(many));
+        assert_eq!(html.matches("<tr>").count(), ORPHANS_SHOWN + 1, "cabecera más las filas mostradas");
+        assert!(html.contains("y 10 más"));
+        let few = orphans_section(&dir(false), &Some(vec![app_user("c@x.es")]));
+        assert!(!few.contains("más"));
+    }
+
+    #[test]
+    fn app_sin_lectura_avisa() {
+        assert!(orphans_section(&dir(false), &None).contains("No se han podido leer"));
+    }
+
+    #[test]
+    fn con_la_lista_truncada_no_se_acusa_de_falta_de_cuenta() {
+        let found = orphans(&dir(true), &[app_user("nadie@x.es"), app_user("off@x.es")]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, "off@x.es");
+    }
+
     #[test]
     fn solo_hay_mensajes_para_codigos_conocidos() {
         assert!(flash("add").is_some());
@@ -223,7 +275,8 @@ fn notice_html(notice: Option<(bool, String)>) -> String {
 
 pub fn usuarios(
     cfg: &Config, app: &App, email: &str, csrf: &str,
-    data: &Result<crate::rauthy::Directory, String>, notice: Option<(bool, String)>,
+    data: &Result<crate::rauthy::Directory, String>, app_users: &Option<Vec<crate::pb::AppUser>>,
+    notice: Option<(bool, String)>,
 ) -> Html<String> {
     use crate::rauthy::{can_disable, has_access, invitation_pending};
     let name = escape(&app.name);
@@ -254,19 +307,61 @@ pub fn usuarios(
                 } else {
                     format!(r#"<form method="post" action="/apps/{name}/usuarios">{csrf_field}<input name="action" type="hidden" value="{}"><input name="user" type="hidden" value="{}"><button>{}</button></form>"#, action.0, escape(&u.user.id), action.1)
                 };
-                format!(r#"<tr>{}<td>{}</td><td class="{class}">{state}</td><td>{access}</td><td>{}</td><td>{button}</td></tr>"#,
+                let entered = match app_users {
+                    None => "—",
+                    Some(list) if list.iter().any(|p| p.email.eq_ignore_ascii_case(&u.user.email)) => "Sí",
+                    Some(_) => "No",
+                };
+                format!(r#"<tr>{}<td>{}</td><td class="{class}">{state}</td><td>{access}</td><td>{entered}</td><td>{}</td><td>{button}</td></tr>"#,
                     email_cell(&u.user.email), escape(&u.user.name), date(u.user.last_login))
             }).collect::<String>();
-            let rows = if rows.is_empty() { r#"<tr><td colspan="6" class="muted">Todavía no hay usuarios.</td></tr>"#.to_string() } else { rows };
+            let rows = if rows.is_empty() { r#"<tr><td colspan="7" class="muted">Todavía no hay usuarios.</td></tr>"#.to_string() } else { rows };
             let more = if d.truncated { format!(r#"<p class="hint">Se muestran los primeros {} usuarios.</p>"#, crate::rauthy::DIRECTORY_LIMIT) } else { String::new() };
+            let orphans = orphans_section(d, app_users);
             let (grant, grant_note) = if d.prefix.is_some() {
                 (r#"<label class="check"><input type="checkbox" name="access" value="1" checked> Dar acceso a esta app</label>"#, "")
             } else {
                 ("", r#"<p class="hint">Esta app no tiene grupo exigido: el usuario podrá entrar en cuanto fije su contraseña.</p>"#)
             };
-            format!(r#"<section class="card"><h2>Invitar</h2><form method="post" action="/apps/{name}/usuarios" class="inline">{csrf_field}<input name="action" type="hidden" value="invite"><label for="invite-email">Correo</label><input id="invite-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant}<button class="primary">Invitar</button></form>{grant_note}<p class="hint">Rauthy envía un correo con un enlace para que la persona fije su contraseña.</p></section><section class="card"><h2>Usuarios de Rauthy</h2><p class="muted">Son los usuarios de todo el servidor, no solo de esta app. La columna Acceso indica si pueden entrar en <strong>{name}</strong>; se cambia en la pestaña <a href="/apps/{name}/acceso">Acceso</a>.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Nombre</th><th>Estado</th><th>Acceso</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>{more}<p class="hint">Desactivar una cuenta le impide entrar en <strong>todas</strong> las apps. No se puede desactivar a los administradores de Rauthy ni a tu propia cuenta.</p></section>"#)
+            format!(r#"<section class="card"><h2>Invitar</h2><form method="post" action="/apps/{name}/usuarios" class="inline">{csrf_field}<input name="action" type="hidden" value="invite"><label for="invite-email">Correo</label><input id="invite-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant}<button class="primary">Invitar</button></form>{grant_note}<p class="hint">Rauthy envía un correo con un enlace para que la persona fije su contraseña.</p></section><section class="card"><h2>Usuarios de Rauthy</h2><p class="muted">Son los usuarios de todo el servidor, no solo de esta app. La columna Acceso indica si pueden entrar en <strong>{name}</strong>; se cambia en la pestaña <a href="/apps/{name}/acceso">Acceso</a>.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Nombre</th><th>Estado</th><th>Acceso</th><th title="Ha entrado alguna vez en la app">En la app</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>{more}<p class="hint">Desactivar una cuenta le impide entrar en <strong>todas</strong> las apps. No se puede desactivar a los administradores de Rauthy ni a tu propia cuenta.</p></section>{orphans}"#)
         }
     };
     let page = format!("{}{}{body}", app_header(cfg, app, "usuarios"), notice_html(notice));
     authenticated(cfg, email, csrf, &page)
+}
+
+/// Cuentas que existen en la app pero ya no deberían poder entrar, con el motivo.
+pub fn orphans(d: &crate::rauthy::Directory, app_users: &[crate::pb::AppUser]) -> Vec<(String, String, &'static str)> {
+    app_users.iter().filter_map(|p| {
+        let reason = match d.users.iter().find(|u| u.user.email.eq_ignore_ascii_case(&p.email)) {
+            // Con más usuarios de los que se detallan, no estar en la lista no prueba nada.
+            None if d.truncated => return None,
+            None => "Sin cuenta en Rauthy",
+            Some(u) if !u.enabled => "Cuenta desactivada",
+            Some(u) if !crate::rauthy::has_access(&u.groups, d.prefix.as_deref()) => "Sin acceso por grupo",
+            Some(_) => return None,
+        };
+        Some((p.email.clone(), p.created.chars().take(10).collect(), reason))
+    }).collect()
+}
+
+/// Filas que se muestran de las cuentas sin acceso; el resto se resume.
+const ORPHANS_SHOWN: usize = 50;
+
+fn orphans_section(d: &crate::rauthy::Directory, app_users: &Option<Vec<crate::pb::AppUser>>) -> String {
+    let Some(list) = app_users else {
+        return r#"<section class="card"><h2>Cuentas de la app</h2><p class="hint">No se han podido leer los usuarios de la app. Comprueba que está en marcha.</p></section>"#.to_string();
+    };
+    let found = orphans(d, list);
+    let body = if found.is_empty() {
+        r#"<p class="notice ok">Todas las cuentas de la app tienen cuenta activa y acceso en Rauthy.</p>"#.to_string()
+    } else {
+        let rows = found.iter().take(ORPHANS_SHOWN).map(|(email, created, reason)| format!(r#"<tr>{}<td>{created}</td><td class="state-off">{reason}</td></tr>"#, email_cell(email))).collect::<String>();
+        let more = match found.len().saturating_sub(ORPHANS_SHOWN) {
+            0 => String::new(),
+            n => format!(r#"<p class="hint">Se muestran {ORPHANS_SHOWN}; y {n} más.</p>"#),
+        };
+        format!(r#"<p class="muted">Estas cuentas existen en la app pero ya no podrían volver a entrar con Rauthy. Sus datos siguen en la app.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Creada</th><th>Motivo</th></tr></thead><tbody>{rows}</tbody></table></div>{more}"#)
+    };
+    format!(r#"<section class="card"><h2>Cuentas de la app</h2>{body}</section>"#)
 }

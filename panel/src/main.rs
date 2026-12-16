@@ -41,6 +41,8 @@ pub struct Config {
     pub http: reqwest::Client,
     /// Las altas van de una en una para que no compitan por puertos ni nombres.
     pub lock: tokio::sync::Mutex<()>,
+    /// Sesiones reutilizables de PocketBase para las pestañas del panel.
+    pub pool: pb::Pool,
 }
 
 fn var(name: &str) -> String {
@@ -73,11 +75,13 @@ async fn main() {
             .build()
             .expect("cliente HTTP"),
         lock: Default::default(),
+        pool: Default::default(),
         app_url_template: std::env::var("APP_URL_TEMPLATE").ok().filter(|t| t.contains("{name}")),
     });
     if pb::recover(&cfg).await.is_err() {
         eprintln!("gestion accion=recuperar-limpieza resultado=pendiente");
     }
+    pb::spawn_reaper(cfg.clone());
     let app = Router::new()
         .route("/", get(index))
         .route("/assets/lobobase-192.png", get(branding::icon))
@@ -266,8 +270,9 @@ async fn app_users(
         Err(response) => return response,
     };
     let data = rauthy::directory(&cfg, &app.name).await.map_err(|e| rauthy::friendly(&e));
+    let app_users = pb::app_users(&cfg, &app).await.ok();
     let notice = query.ok.as_deref().and_then(views::flash).map(|m| (false, m.to_string()));
-    ([(header::CACHE_CONTROL, "no-store")], views::usuarios(&cfg, &app, &session.email, &session.csrf, &data, notice)).into_response()
+    ([(header::CACHE_CONTROL, "no-store")], views::usuarios(&cfg, &app, &session.email, &session.csrf, &data, &app_users, notice)).into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -294,8 +299,10 @@ async fn change_users(
         Ok(app) => app,
         Err(response) => return response,
     };
-    let _guard = cfg.lock.lock().await;
+    let guard = cfg.lock.lock().await;
     let result = apply_users(&cfg, &app, &form, &session.email).await;
+    // `pb::app_users` toma el mismo candado: hay que soltarlo antes de volver a dibujar la página.
+    drop(guard);
     eprintln!(
         "gestion app={} accion=usuarios-{} admin={} resultado={}",
         app.name, form.action.chars().take(12).collect::<String>(), session.email,
@@ -305,8 +312,9 @@ async fn change_users(
         Ok(code) => Redirect::to(&format!("/apps/{}/usuarios?ok={code}", app.name)).into_response(),
         Err((status, message)) => {
             let data = rauthy::directory(&cfg, &app.name).await.map_err(|e| rauthy::friendly(&e));
+            let app_users = pb::app_users(&cfg, &app).await.ok();
             (status, [(header::CACHE_CONTROL, "no-store")],
-                views::usuarios(&cfg, &app, &session.email, &session.csrf, &data, Some((true, message)))).into_response()
+                views::usuarios(&cfg, &app, &session.email, &session.csrf, &data, &app_users, Some((true, message)))).into_response()
         }
     }
 }
@@ -674,6 +682,7 @@ mod ui_dump {
             first_port: 8100,
             http: reqwest::Client::new(),
             lock: Default::default(),
+            pool: Default::default(),
             app_url_template: Some("https://{name}.apps.example.test".into()),
         };
         let app = docker::App { id: "0".repeat(64), name: "ensayo1".into(), port: 8100, status: "Up 2 hours".into() };
@@ -700,7 +709,7 @@ mod ui_dump {
                 detail(user("a4", "admin@example.test", "Admin", Some(1_797_000_000)), true, true, &["rauthy_admin"], &["admin"]),
             ],
         };
-        write("usuarios.html", views::usuarios(&cfg, &app, "admin@example.test", "csrf", &Ok(directory), Some((false, "Invitación enviada: el usuario recibirá un correo para fijar su contraseña.".into()))));
-        write("usuarios-error.html", views::usuarios(&cfg, &app, "admin@example.test", "csrf", &Err("Rauthy no responde".into()), Some((true, "Ese correo ya tiene cuenta. Dale acceso desde la pestaña Acceso.".into()))));
+        write("usuarios.html", views::usuarios(&cfg, &app, "admin@example.test", "csrf", &Ok(directory), &Some(vec![pb::AppUser { email: "ana@example.test".into(), created: "2026-12-16 10:00:00.000Z".into() }, pb::AppUser { email: "antiguo@example.test".into(), created: "2026-01-02 09:00:00.000Z".into() }]), Some((false, "Invitación enviada: el usuario recibirá un correo para fijar su contraseña.".into()))));
+        write("usuarios-error.html", views::usuarios(&cfg, &app, "admin@example.test", "csrf", &Err("Rauthy no responde".into()), &None, Some((true, "Ese correo ya tiene cuenta. Dale acceso desde la pestaña Acceso.".into()))));
     }
 }

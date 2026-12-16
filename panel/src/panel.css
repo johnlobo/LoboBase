@@ -29,3 +29,4 @@ td.email{max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .card form.inline>button{margin-top:0}
 .card form>.hint{margin-bottom:0}
 .card td form>input+button,.card td form>button{margin-top:0}
+table.compact th,table.compact td{padding:10px}td.email{max-width:280px}

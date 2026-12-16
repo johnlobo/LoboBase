@@ -168,6 +168,19 @@ Estado (2026-12-16): código hecho en `feat/panel-unificado`, sin desplegar. Pes
 
 ### Fase 3. Sesión de PocketBase reutilizable
 
+Estado (2026-12-16): hecho en `feat/panel-unificado`, sin desplegar.
+
+- Una sesión por app (superusuario temporal más token), reutilizada entre peticiones del panel. Se cierra a los 45 s sin uso, a los 5 minutos de vida, si falla una operación o si la app se ha recreado. Un hilo la revisa cada 10 s.
+- Mientras vive sigue apuntada en el diario (`gestion.json`, `pending`): si el panel cae, `recover` la borra al arrancar. `recover` ignora las sesiones vivas del pool.
+- Las peticiones del panel toman el candado de gestión (`cfg.lock`) antes que el de la sesión; el reaper, igual. **Quien use `pb::app_users` no puede tener ya el candado**: no es reentrante (un bloqueo así se encontró y corrigió en el camino de error de Usuarios).
+- La API de gestión por clave (`/api/v1`) **no cambia**: sigue creando y borrando su superusuario en cada operación, como dice `docs/api.md`.
+- Primer consumidor: la pestaña Usuarios muestra si cada usuario ha entrado en la app y lista las cuentas de la app sin cuenta activa o sin acceso en Rauthy (máximo 50 filas, hasta 1.000 cuentas leídas).
+- Abrir Usuarios puede crear un superusuario temporal en la app (se borra solo a los 45 s sin uso). Es una lectura con un efecto lateral acotado.
+
+Pruebas hechas: 12 tests unitarios del pool con un doble en memoria; en el entorno de ensayo, con un navegador: reutilización de sesión (una sola entrada en el diario tras varias cargas y dos pestañas a la vez), cierre por inactividad, `SIGKILL` del panel con sesión abierta y limpieza al arrancar, camino de error sin bloqueo, y 450 cuentas en la app (cargas de 200 a 900 ms).
+
+No probado: el criterio de «1.000 registros de una colección» es de la fase 5 (Registros), que es quien lee registros; aquí solo se leen cuentas.
+
 Prerrequisito de Colecciones y Registros.
 
 - Sustituir el `docker exec` por operación por una sesión con vida corta por app, creada al abrir una
