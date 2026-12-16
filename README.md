@@ -109,6 +109,7 @@ Desde `local/`:
     docker compose up -d --build
     docker compose exec pocketbase /pb/pocketbase superuser upsert <PB_ADMIN_EMAIL> <PB_ADMIN_PASSWORD> --dir=/pb/pb_data
     python probe.py
+    python ensayo_acceso.py        # escrituras de la pestaña Acceso contra el Rauthy local
 
 Panel en http://localhost:8095/ ; usuario y contraseña de prueba en `local/.env`.
 
