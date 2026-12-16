@@ -2,3 +2,10 @@
 .workspace,.detail-grid>div{min-width:0}@media(max-width:700px){.heading{flex-wrap:wrap}.heading .actions{width:100%}.endpoint code{min-width:0}}
 
 .brand img{display:block;width:40px;height:40px;flex-shrink:0;border-radius:10px}
+
+.tabs a[aria-current=page]{color:var(--accent);font-weight:600;border-bottom:2px solid var(--accent);margin-bottom:-15px;padding-bottom:13px}
+form.inline{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+form.inline label{font-size:13px;color:var(--muted)}
+select,input[list],textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:white;max-width:100%}
+textarea{width:100%;font-family:ui-monospace,monospace;font-size:13px}
+td form{margin:0}td button{padding:4px 10px}

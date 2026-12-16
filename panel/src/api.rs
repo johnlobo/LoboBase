@@ -329,36 +329,34 @@ async fn redirects(
     input: Input,
 ) -> Result<Json<Value>, Error> {
     let value: Redirects = serde_json::from_value(body(input)?).map_err(|_| Error::bad())?;
-    let mut uris = validate_redirects(&value.redirect_uris)
+    let uris = validate_redirects(&value.redirect_uris)
         .map_err(|message| Error(StatusCode::BAD_REQUEST, message))?;
     change(cfg, headers, "redirect-uris", move |cfg, app, client| {
-        let base = cfg.app_url(&app.name, app.port);
-        for own in [format!("{base}/"), format!("{base}/api/oauth2-redirect")] {
-            if !uris.contains(&own) {
-                uris.push(own);
-            }
-        }
-        // Conserva también los orígenes previamente configurados a mano.
-        let mut origins = client["allowed_origins"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        for uri in &uris {
-            let origin = Value::String(
-                reqwest::Url::parse(uri)
-                    .map_err(|_| Error::upstream())?
-                    .origin()
-                    .ascii_serialization(),
-            );
-            if !origins.contains(&origin) {
-                origins.push(origin);
-            }
-        }
-        client["redirect_uris"] = json!(uris);
-        client["allowed_origins"] = json!(origins);
-        Ok(())
+        set_redirects(&cfg.app_url(&app.name, app.port), client, uris).map_err(|_| Error::upstream())
     })
     .await
+}
+
+/// Sustituye los retornos propios del proyecto y conserva los de la app y sus orígenes previos.
+pub fn set_redirects(base: &str, client: &mut Value, mut uris: Vec<String>) -> Result<(), &'static str> {
+    for own in [format!("{base}/"), format!("{base}/api/oauth2-redirect")] {
+        if !uris.contains(&own) {
+            uris.push(own);
+        }
+    }
+    // Conserva también los orígenes previamente configurados a mano.
+    let mut origins = client["allowed_origins"].as_array().cloned().unwrap_or_default();
+    for uri in &uris {
+        let origin = Value::String(
+            reqwest::Url::parse(uri).map_err(|_| "Dirección no válida")?.origin().ascii_serialization(),
+        );
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    client["redirect_uris"] = json!(uris);
+    client["allowed_origins"] = json!(origins);
+    Ok(())
 }
 
 async fn group(

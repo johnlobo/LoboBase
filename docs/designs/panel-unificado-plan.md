@@ -141,6 +141,8 @@ Cada fase se publica por separado y deja el panel utilizable.
 
 ### Fase 1. Estructura de pestañas y Acceso
 
+Estado (2026-12-16): código hecho en la rama `feat/panel-unificado`, sin desplegar. Pestañas Conexión, Acceso y Avanzado. Los cambios de grupo usan `PATCH /users/{id}` de Rauthy en lugar del `PUT` completo. Pendiente: probar `PATCH` y las acciones de escritura contra un Rauthy de ensayo o con un usuario de prueba, y publicar la Release.
+
 - Convertir `app_detail` en una página con pestañas por URL (`/apps/{name}/acceso`, etc.) para que
   se puedan enlazar y para evitar un fichero de vista gigante (`views.rs` ya tiene una línea larga).
 - Implementar Acceso y Avanzado.

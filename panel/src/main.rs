@@ -4,6 +4,7 @@ mod auth;
 mod branding;
 mod keys;
 mod pb;
+mod rauthy;
 mod schema;
 mod create;
 mod delete;
@@ -85,6 +86,8 @@ async fn main() {
         .route("/apps", post(new_app))
         .route("/apps/{name}", get(app_detail))
         .route("/apps/{name}/key", post(manage_key))
+        .route("/apps/{name}/acceso", get(app_access).post(change_access))
+        .route("/apps/{name}/avanzado", get(app_advanced))
         .nest("/api/v1", api::secured(cfg.clone()))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
         .route("/tls-ask", get(tls_ask))
@@ -158,6 +161,155 @@ async fn app_detail(
         Err(_) => (StatusCode::BAD_GATEWAY, page("<p>No se pudo consultar la app.</p><p><a href=/>Volver a aplicaciones</a></p>")),
     };
     (status, [(header::CACHE_CONTROL, "no-store")], body).into_response()
+}
+
+/// Busca la app o devuelve la respuesta de error que corresponda.
+async fn find_app(cfg: &Config, name: &str) -> Result<docker::App, Response> {
+    if !create::valid_name(name) {
+        return Err(StatusCode::NOT_FOUND.into_response());
+    }
+    match docker::list_apps(&cfg.network).await {
+        Ok(apps) => apps.into_iter().find(|app| app.name == name).ok_or_else(|| {
+            (StatusCode::NOT_FOUND, page("<p>La aplicación no existe.</p><p><a href=/>Volver a aplicaciones</a></p>")).into_response()
+        }),
+        Err(_) => Err((StatusCode::BAD_GATEWAY, page("<p>No se pudo consultar la app.</p><p><a href=/>Volver a aplicaciones</a></p>")).into_response()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct AccessQuery {
+    ok: Option<String>,
+}
+
+async fn app_advanced(State(cfg): State<Arc<Config>>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    let Some(session) = auth::session(&cfg, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    match find_app(&cfg, &name).await {
+        Ok(app) => ([(header::CACHE_CONTROL, "no-store")], views::avanzado(&cfg, &app, &session.email, &session.csrf)).into_response(),
+        Err(response) => response,
+    }
+}
+
+async fn app_access(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Query(query): Query<AccessQuery>,
+) -> Response {
+    let Some(session) = auth::session(&cfg, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    let app = match find_app(&cfg, &name).await {
+        Ok(app) => app,
+        Err(response) => return response,
+    };
+    let data = rauthy::access(&cfg, &app.name).await.map_err(|e| rauthy::friendly(&e));
+    let notice = query.ok.as_deref().and_then(views::flash).map(|m| (false, m.to_string()));
+    ([(header::CACHE_CONTROL, "no-store")], views::acceso(&cfg, &app, &session.email, &session.csrf, &data, notice)).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct AccessForm {
+    csrf: String,
+    action: String,
+    user: Option<String>,
+    group: Option<String>,
+    redirects: Option<String>,
+}
+
+/// Cambios de la pestaña Acceso. Éxito: redirección con un código; fallo: la misma página con el motivo.
+async fn change_access(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Form(form): Form<AccessForm>,
+) -> Response {
+    let session = auth::session(&cfg, &headers);
+    if let Err(message) = key_form_error(session.as_ref().map(|s| s.csrf.as_str()), &form.csrf, same_origin(&headers)) {
+        return (StatusCode::FORBIDDEN, [(header::CACHE_CONTROL, "no-store")], page(message)).into_response();
+    }
+    let session = session.expect("key_form_error exige sesión");
+    let app = match find_app(&cfg, &name).await {
+        Ok(app) => app,
+        Err(response) => return response,
+    };
+    let _guard = cfg.lock.lock().await;
+    let result = apply_access(&cfg, &app, &form).await;
+    eprintln!(
+        "gestion app={} accion=acceso-{} admin={} resultado={}",
+        app.name, form.action.chars().take(12).collect::<String>(), session.email,
+        if result.is_ok() { "ok" } else { "error" }
+    );
+    match result {
+        Ok(code) => Redirect::to(&format!("/apps/{}/acceso?ok={code}", app.name)).into_response(),
+        Err((status, message)) => {
+            let data = rauthy::access(&cfg, &app.name).await.map_err(|e| rauthy::friendly(&e));
+            (status, [(header::CACHE_CONTROL, "no-store")],
+                views::acceso(&cfg, &app, &session.email, &session.csrf, &data, Some((true, message)))).into_response()
+        }
+    }
+}
+
+type Failure = (StatusCode, String);
+fn bad(message: &str) -> Failure {
+    (StatusCode::BAD_REQUEST, message.to_string())
+}
+fn upstream(error: String) -> Failure {
+    (StatusCode::BAD_GATEWAY, rauthy::friendly(&error))
+}
+
+async fn apply_access(cfg: &Config, app: &docker::App, form: &AccessForm) -> Result<&'static str, Failure> {
+    match form.action.as_str() {
+        "add" | "remove" => {
+            let add = form.action == "add";
+            let user = form.user.as_deref().unwrap_or_default();
+            let group = form.group.as_deref().unwrap_or_default();
+            if !rauthy::valid_id(user) {
+                return Err(bad("Usuario no válido."));
+            }
+            let client = rauthy::client(cfg, &app.name).await.map_err(upstream)?;
+            let Some(prefix) = rauthy::prefix_of(&client) else {
+                return Err(bad("La aplicación no tiene grupo exigido."));
+            };
+            let groups = rauthy::groups(cfg).await.map_err(upstream)?;
+            if !rauthy::matching(&groups, &prefix).iter().any(|g| g.name == group) {
+                return Err(bad("Ese grupo no cumple la restricción de la aplicación."));
+            }
+            let current = rauthy::user_groups(cfg, user).await.map_err(upstream)?;
+            let new = rauthy::with_group(&current, group, add);
+            if new != current {
+                rauthy::set_user_groups(cfg, user, &new).await.map_err(upstream)?;
+            }
+            Ok(if add { "add" } else { "remove" })
+        }
+        "group" => {
+            let value = form.group.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+            if !api::validate_group(&value) {
+                return Err(bad("Grupo no válido: de 2 a 64 caracteres, letras, números y - _ / , : *"));
+            }
+            if let Some(prefix) = &value {
+                let groups = rauthy::groups(cfg).await.map_err(upstream)?;
+                if rauthy::matching(&groups, prefix).is_empty() {
+                    return Err(bad("No existe ningún grupo que empiece por ese valor. Créalo antes en Rauthy."));
+                }
+            }
+            let mut client = rauthy::client(cfg, &app.name).await.map_err(upstream)?;
+            client["restrict_group_prefix"] = serde_json::json!(value);
+            rauthy::save_client(cfg, &app.name, client).await.map_err(upstream)?;
+            Ok("group")
+        }
+        "redirects" => {
+            let lines: Vec<String> = form.redirects.as_deref().unwrap_or_default()
+                .lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+            let uris = api::validate_redirects(&lines).map_err(bad)?;
+            let mut client = rauthy::client(cfg, &app.name).await.map_err(upstream)?;
+            api::set_redirects(&cfg.app_url(&app.name, app.port), &mut client, uris).map_err(bad)?;
+            rauthy::save_client(cfg, &app.name, client).await.map_err(upstream)?;
+            Ok("redirects")
+        }
+        _ => Err(bad("Acción no válida.")),
+    }
 }
 
 #[derive(serde::Deserialize)]

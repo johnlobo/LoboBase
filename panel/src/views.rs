@@ -56,9 +56,145 @@ pub fn index(cfg: &Config, apps: Result<Vec<App>, String>, email: &str, csrf: &s
 pub fn detail(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> {
     let name = escape(&app.name);
     let url = escape(&cfg.app_url(&app.name, app.port));
-    let body = format!(r##"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{badge}<a class="btn primary" href="{url}/_/" target="_blank" rel="noopener">Abrir datos ↗</a></div></div><nav class="tabs" aria-label="Secciones de la aplicación"><a href="#conexion">Conexión</a><a href="#claves">Claves y acceso</a></nav><div class="detail-grid"><div><section class="card" id="conexion"><h2>Conectar tu aplicación</h2><p class="muted">Usa esta URL con el SDK de PocketBase o la API REST.</p><label>URL pública</label><div class="endpoint"><code>{url}</code><button type="button" data-copy="endpoint" hidden>Copiar URL</button></div><span id="endpoint" hidden>{url}</span>{snippet}<button type="button" data-copy="example" hidden>Copiar ejemplo</button><span id="example" hidden>{example}</span></section><section class="card" id="claves"><h2>Clave de gestión</h2><p class="muted">Permite configurar solo esta app. Guarda la clave en <code>LOBOBASE_KEY</code> en el entorno de tu proyecto.</p><p class="notice">Por seguridad, las claves generadas no se pueden volver a consultar.</p><form method="post" action="/apps/{name}/key"><input name="csrf" type="hidden" value="{csrf}"><div class="actions"><button class="primary" name="action" value="issue">Generar clave</button><button name="action" value="revoke">Revocar clave</button></div></form><p class="hint">Generar otra clave revoca la anterior.</p></section></div><div><section class="card"><h2>Información de la app</h2><dl><dt>Nombre</dt><dd>{name}</dd><dt>Estado</dt><dd>{badge}</dd><dt>Motor</dt><dd>PocketBase</dd><dt>Cliente OIDC</dt><dd><code>app-{name}</code></dd></dl></section><section class="card"><h2>Accesos rápidos</h2><p class="muted">Administra los datos y comprueba el acceso de tus usuarios.</p><div class="quick-links"><a class="btn" href="{url}/_/" target="_blank" rel="noopener">Abrir PocketBase ↗</a><a class="btn" href="{url}/" target="_blank" rel="noopener">Probar login ↗</a></div></section><section class="card danger-zone"><h2>Eliminar aplicación</h2><p class="muted">Elimina la aplicación, todos sus datos y ficheros y su login en Rauthy. No se puede deshacer.</p><a class="btn danger" href="/apps/{name}/delete">Borrar {name}</a></section></div></div><p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>"##,
-        badge=badge(app), snippet=snippet(&cfg.app_url(&app.name, app.port)), csrf=escape(csrf),
+    let body = format!(r##"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{badge}<a class="btn primary" href="{url}/_/" target="_blank" rel="noopener">Abrir datos ↗</a></div></div>{tabs}<div class="detail-grid"><div><section class="card" id="conexion"><h2>Conectar tu aplicación</h2><p class="muted">Usa esta URL con el SDK de PocketBase o la API REST.</p><label>URL pública</label><div class="endpoint"><code>{url}</code><button type="button" data-copy="endpoint" hidden>Copiar URL</button></div><span id="endpoint" hidden>{url}</span>{snippet}<button type="button" data-copy="example" hidden>Copiar ejemplo</button><span id="example" hidden>{example}</span></section><section class="card" id="claves"><h2>Clave de gestión</h2><p class="muted">Permite configurar solo esta app. Guarda la clave en <code>LOBOBASE_KEY</code> en el entorno de tu proyecto.</p><p class="notice">Por seguridad, las claves generadas no se pueden volver a consultar.</p><form method="post" action="/apps/{name}/key"><input name="csrf" type="hidden" value="{csrf}"><div class="actions"><button class="primary" name="action" value="issue">Generar clave</button><button name="action" value="revoke">Revocar clave</button></div></form><p class="hint">Generar otra clave revoca la anterior.</p></section></div><div><section class="card"><h2>Información de la app</h2><dl><dt>Nombre</dt><dd>{name}</dd><dt>Estado</dt><dd>{badge}</dd><dt>Motor</dt><dd>PocketBase</dd><dt>Cliente OIDC</dt><dd><code>app-{name}</code></dd></dl></section><section class="card"><h2>Accesos rápidos</h2><p class="muted">Administra los datos y comprueba el acceso de tus usuarios.</p><div class="quick-links"><a class="btn" href="{url}/_/" target="_blank" rel="noopener">Abrir PocketBase ↗</a><a class="btn" href="{url}/" target="_blank" rel="noopener">Probar login ↗</a></div></section><section class="card danger-zone"><h2>Eliminar aplicación</h2><p class="muted">Elimina la aplicación, todos sus datos y ficheros y su login en Rauthy. No se puede deshacer.</p><a class="btn danger" href="/apps/{name}/delete">Borrar {name}</a></section></div></div><p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>"##,
+        tabs=tabs(&name, "conexion"), badge=badge(app), snippet=snippet(&cfg.app_url(&app.name, app.port)), csrf=escape(csrf),
         example=escape(&format!("import PocketBase from 'pocketbase';\n\nconst pb = new PocketBase('{}');\n\nawait pb.collection('users').authWithOAuth2({{ provider: 'oidc' }});", cfg.app_url(&app.name, app.port)))
     );
     authenticated(cfg, email, csrf, &body)
+}
+
+fn tabs(name: &str, current: &str) -> String {
+    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("avanzado", "Avanzado", "/avanzado")];
+    let links = items.iter().map(|(id, label, path)| {
+        let aria = if *id == current { r#" aria-current="page""# } else { "" };
+        format!(r#"<a href="/apps/{name}{path}"{aria}>{label}</a>"#)
+    }).collect::<String>();
+    format!(r#"<nav class="tabs" aria-label="Secciones de la aplicación">{links}</nav>"#)
+}
+
+fn app_header(cfg: &Config, app: &App, current: &str) -> String {
+    let name = escape(&app.name);
+    let url = escape(&cfg.app_url(&app.name, app.port));
+    format!(r#"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{}<a class="btn primary" href="{url}/_/" target="_blank" rel="noopener">Abrir datos ↗</a></div></div>{}"#, badge(app), tabs(&name, current))
+}
+
+/// Mensaje que aparece tras una acción: los éxitos llegan como código en la URL, nunca como texto.
+pub fn flash(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "add" => "Usuario añadido al grupo.",
+        "remove" => "Usuario quitado del grupo.",
+        "group" => "Restricción de grupo actualizada.",
+        "redirects" => "Retornos actualizados.",
+        _ => return None,
+    })
+}
+
+fn date(seconds: Option<i64>) -> String {
+    let Some(s) = seconds else { return "—".into() };
+    // Días desde 1970 a fecha civil (algoritmo de Howard Hinnant).
+    let z = s.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year}-{month:02}-{day:02}")
+}
+
+fn option_users(users: &[Users]) -> String {
+    users.iter().map(|u| format!(r#"<option value="{}">{}</option>"#, escape(&u.id), escape(&u.email))).collect()
+}
+
+type Users = crate::rauthy::User;
+
+/// Notice: `(es_error, texto)`; el texto se escapa aquí.
+pub fn acceso(
+    cfg: &Config, app: &App, email: &str, csrf: &str,
+    data: &Result<crate::rauthy::Access, String>, notice: Option<(bool, String)>,
+) -> Html<String> {
+    let name = escape(&app.name);
+    let csrf_field = format!(r#"<input name="csrf" type="hidden" value="{}">"#, escape(csrf));
+    let note = notice.map(|(error, text)| {
+        let class = if error { "notice danger" } else { "notice" };
+        format!(r#"<p class="{class}" role="{}">{}</p>"#, if error { "alert" } else { "status" }, escape(&text))
+    }).unwrap_or_default();
+    let body = match data {
+        Err(e) => format!(r#"<div class="card danger" role="alert">{}</div>"#, escape(e)),
+        Ok(a) => {
+            let who = match &a.prefix {
+                None => r#"<p class="notice danger" role="alert"><strong>Esta aplicación no tiene grupo.</strong> Cualquier usuario de Rauthy puede entrar.</p>"#.to_string(),
+                Some(prefix) => {
+                    let tables = if a.members.is_empty() {
+                        format!("<p class=\"notice danger\">No existe ningún grupo que empiece por <code>{}</code>: nadie puede entrar.</p>", escape(prefix))
+                    } else {
+                        a.members.iter().map(|(group, users)| {
+                            let rows = users.iter().map(|u| format!(
+                                r#"<tr><td>{}</td><td>{}</td><td>{}</td><td><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="remove"><input name="group" type="hidden" value="{}"><input name="user" type="hidden" value="{}"><button>Quitar</button></form></td></tr>"#,
+                                escape(&u.email), escape(&u.name), date(u.last_login), escape(&group.name), escape(&u.id))).collect::<String>();
+                            let rows = if rows.is_empty() { r#"<tr><td colspan="4" class="muted">Sin miembros.</td></tr>"#.to_string() } else { rows };
+                            format!(r#"<h3><code>{}</code></h3><div class="table-scroll"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>"#, escape(&group.name))
+                        }).collect::<String>()
+                    };
+                    let groups = a.members.iter().map(|(g, _)| format!(r#"<option>{}</option>"#, escape(&g.name))).collect::<String>();
+                    let add = if a.members.is_empty() || a.candidates.is_empty() {
+                        r#"<p class="hint">No hay usuarios que añadir.</p>"#.to_string()
+                    } else {
+                        format!(r#"<form method="post" action="/apps/{name}/acceso" class="inline">{csrf_field}<input name="action" type="hidden" value="add"><label for="add-user">Usuario</label><select id="add-user" name="user">{}</select><label for="add-group">Grupo</label><select id="add-group" name="group">{groups}</select><button class="primary">Añadir</button></form>"#, option_users(&a.candidates))
+                    };
+                    format!(r#"<p class="muted">Grupo exigido: <code>{}</code>. Entran también los usuarios de grupos que empiezan igual.</p>{tables}{add}"#, escape(prefix))
+                }
+            };
+            let current = a.prefix.as_deref().unwrap_or_default();
+            let known = a.groups.iter().map(|g| format!(r#"<option value="{}">"#, escape(&g.name))).collect::<String>();
+            let base = cfg.app_url(&app.name, app.port);
+            let own = [format!("{base}/"), format!("{base}/api/oauth2-redirect")];
+            let extra = a.redirects.iter().filter(|u| !own.contains(u)).map(String::as_str).collect::<Vec<_>>().join("\n");
+            format!(r#"<div class="detail-grid"><div><section class="card" id="acceso"><h2>Quién puede entrar</h2>{who}</section></div><div><section class="card"><h2>Grupo exigido</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="group"><label for="group">Prefijo de grupo</label><input id="group" name="group" list="known-groups" value="{}" maxlength="64" autocomplete="off"><datalist id="known-groups">{known}</datalist><p class="hint">Vacío quita la restricción: entraría cualquier usuario de Rauthy. Debe existir un grupo que empiece por este valor.</p><button class="primary">Guardar</button></form></section><section class="card"><h2>Retornos</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="redirects"><label for="redirects">Direcciones adicionales, una por línea</label><textarea id="redirects" name="redirects" rows="5" spellcheck="false">{}</textarea><p class="hint">Guardar <strong>sustituye</strong> esta lista. Siempre se conservan <code>{}</code> y <code>{}</code>. Solo HTTPS o http://localhost, sin comodines.</p><button class="primary">Guardar</button></form></section></div></div>"#, escape(current), escape(&extra), escape(&own[0]), escape(&own[1]))
+        }
+    };
+    let page = format!("{}{note}{body}", app_header(cfg, app, "acceso"));
+    authenticated(cfg, email, csrf, &page)
+}
+
+pub fn avanzado(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> {
+    let url = escape(&cfg.app_url(&app.name, app.port));
+    let admin = escape(&cfg.rauthy_public);
+    let body = format!(r#"{}<section class="card"><h2>Herramientas nativas</h2><p class="muted">Para depurar. Usan cuentas distintas de la del panel: el superusuario de PocketBase no se muestra y el panel crea uno temporal cuando lo necesita.</p><div class="quick-links"><a class="btn" href="{url}/_/" target="_blank" rel="noopener">PocketBase de esta app ↗</a><a class="btn" href="{admin}/admin/clients" target="_blank" rel="noopener">Clientes de Rauthy ↗</a></div></section>"#, app_header(cfg, app, "avanzado"));
+    authenticated(cfg, email, csrf, &body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fechas_desde_marca_de_tiempo() {
+        assert_eq!(date(None), "—");
+        assert_eq!(date(Some(0)), "1970-01-01");
+        assert_eq!(date(Some(1_797_458_548)), "2026-12-16");
+        assert_eq!(date(Some(951_782_400)), "2000-02-29");
+    }
+
+    #[test]
+    fn solo_hay_mensajes_para_codigos_conocidos() {
+        assert!(flash("add").is_some());
+        assert!(flash("<script>").is_none());
+    }
+
+    #[test]
+    fn la_pestana_activa_se_marca() {
+        let html = tabs("demo", "acceso");
+        assert_eq!(html.matches("aria-current").count(), 1);
+        assert!(html.contains(r#"href="/apps/demo/acceso" aria-current="page""#));
+    }
+
+    #[test]
+    fn los_correos_se_escapan_en_el_selector() {
+        let u = Users { id: "a1".into(), email: "<b>@x".into(), name: String::new(), last_login: None };
+        let html = option_users(&[u]);
+        assert!(html.contains("&lt;b&gt;@x") && !html.contains("<b>"));
+    }
 }
