@@ -62,6 +62,8 @@ directamente en `https://auth.DOMINIO/auth/v1/admin`.
 
 Sin JavaScript, el listado muestra todas las apps y los formularios siguen funcionando.
 
+Sin JavaScript, el listado muestra todas las apps y los formularios siguen funcionando.
+
 La sesión del panel se pierde al reiniciarlo; basta con volver a entrar.
 
 ## Usuarios y grupos
