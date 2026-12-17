@@ -291,3 +291,11 @@ Pedido tras publicar la v1.2.0. En Rauthy 0.38.3 `POST /users` **no acepta contr
 - El panel genera la contraseña (16 caracteres sin ambiguos, con guiones, sorteo sin sesgo) y la muestra una vez en una página `no-store`. No va en la URL, ni en logs, ni en Actividad (se anota `usuarios-create` con el correo).
 - Límite: `POST /users` ya envía el aviso de alta de Rauthy; no se puede evitar desde la API. Con SMTP activo la persona lo recibe igualmente.
 - No se ha podido comprobar contra el SMTP real; el entorno local no tiene.
+
+## Anexo: crear grupos desde Acceso (2026-12-17)
+
+Hueco detectado tras la v1.2.1: una app nueva obligaba a crear su grupo en Rauthy. Se decidió en la fase 0 pedir solo `Groups: read` (mínimo privilegio) y no se señaló la consecuencia. Ahora Acceso tiene **Crear grupo** (`POST /groups`), con casilla para dejarlo como grupo exigido. Requiere `Groups: read, create` en la clave del panel (ampliada por el administrador).
+
+- Nombre validado como Rauthy documenta (`^[a-z0-9-_/,:*]{2,64}$`), con validación propia: la de prefijos admitía mayúsculas y espacios, y Rauthy **sí acepta** crear un grupo con espacios.
+- No se ofrece borrar grupos: podría dejar a usuarios sin acceso por un descuido.
+- Sigue pendiente (no pedido): crear el grupo automáticamente al crear la app.

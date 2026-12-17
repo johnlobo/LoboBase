@@ -254,6 +254,8 @@ struct AccessForm {
     user: Option<String>,
     group: Option<String>,
     redirects: Option<String>,
+    /// Al crear un grupo: usarlo como grupo exigido de la app.
+    restrict: Option<String>,
 }
 
 /// Cambios de la pestaña Acceso. Éxito: redirección con un código; fallo: la misma página con el motivo.
@@ -631,6 +633,30 @@ async fn apply_access(cfg: &Config, app: &docker::App, form: &AccessForm) -> Res
             client["restrict_group_prefix"] = serde_json::json!(value);
             rauthy::save_client(cfg, &app.name, client).await.map_err(upstream)?;
             Ok("group")
+        }
+        "create-group" => {
+            let name = form.group.as_deref().unwrap_or_default().trim().to_string();
+            if !rauthy::valid_new_group(&name) {
+                return Err(bad("Nombre de grupo no válido: de 2 a 64 caracteres, letras minúsculas, números y - _ / , : *"));
+            }
+            let existing = rauthy::groups(cfg).await.map_err(upstream)?;
+            if existing.iter().any(|g| g.name == name) {
+                return Err(bad("Ya existe un grupo con ese nombre."));
+            }
+            rauthy::create_group(cfg, &name).await.map_err(|e| {
+                if e.contains("UNIQUE constraint") || e.contains("already in use") {
+                    bad("Ya existe un grupo con ese nombre.")
+                } else {
+                    upstream(e)
+                }
+            })?;
+            if form.restrict.is_none() {
+                return Ok("group-created");
+            }
+            let mut client = rauthy::client(cfg, &app.name).await.map_err(upstream)?;
+            client["restrict_group_prefix"] = serde_json::json!(name);
+            rauthy::save_client(cfg, &app.name, client).await.map_err(upstream)?;
+            Ok("group-created-set")
         }
         "redirects" => {
             let lines: Vec<String> = form.redirects.as_deref().unwrap_or_default()

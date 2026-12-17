@@ -31,8 +31,8 @@ con Rauthy: no hay contraseñas propias de la app ni registro público.
 **Cualquier usuario de Rauthy puede entrar en cualquier app.** Para limitarlo, en el panel, pestaña
 **Acceso** de la app:
 
-1. Elige el grupo que se exige, por ejemplo `miapp-users` (créalo antes en Rauthy, *Groups*).
-2. Añade al grupo a quien deba entrar.
+1. Pulsa **Crear grupo** (propone `miapp-users`) y deja marcado «Exigirlo en esta app».
+2. Añade al grupo a quien deba entrar (si ya existe el grupo, basta con elegirlo como grupo exigido).
 
 La restricción es por **prefijo**: también entra quien tenga un grupo que empiece igual.
 

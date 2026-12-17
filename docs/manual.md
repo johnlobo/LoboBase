@@ -88,8 +88,10 @@ seguro. Detalles:
 
 **Grupos.** Sirven para limitar quién entra en cada app. En la pestaña **Acceso**:
 
-1. Elige el grupo que se exige (por ejemplo `miapp-users`; el grupo se crea en Rauthy, *Groups*).
-2. Añade a cada persona al grupo desde la propia pestaña.
+1. Si el grupo no existe, créalo con **Crear grupo** (propone `miapp-users`; puede dejarlo ya como
+   grupo exigido de la app). Los grupos solo se pueden borrar en Rauthy.
+2. Elige el grupo que se exige (si no lo hiciste al crearlo).
+3. Añade a cada persona al grupo desde la propia pestaña.
 
 Equivale a poner el grupo como restricción del cliente `app-miapp` (*restrict group prefix*) y
 añadirlo a cada usuario en Rauthy, que sigue siendo posible.
