@@ -200,6 +200,14 @@ pub fn actividad(cfg: &Config, app: &App, email: &str, csrf: &str, entries: &[cr
     authenticated(cfg, email, csrf, &body)
 }
 
+/// Contraseña inicial recién creada. Se muestra una sola vez y la página no se guarda en caché.
+pub fn credenciales(cfg: &Config, app: &App, admin: &str, csrf: &str, account: &str, password: &str) -> Html<String> {
+    let name = escape(&app.name);
+    let body = format!(r#"{}<section class="card"><h2>Cuenta creada</h2><p>Correo: <code>{}</code></p><p>Contraseña inicial: <code class="secret">{}</code></p><p class="notice danger" role="alert">Es la única vez que se muestra. Entrégala por un canal seguro y pide que la cambie en su cuenta de Rauthy. No queda guardada en el panel ni en Actividad.</p><div class="actions"><a class="btn primary" href="/apps/{name}/usuarios">Volver a Usuarios</a></div></section>"#,
+        app_header(cfg, app, "usuarios"), escape(account), escape(password));
+    authenticated(cfg, admin, csrf, &body)
+}
+
 pub fn avanzado(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> {
     let url = escape(&cfg.app_url(&app.name, app.port));
     let admin = escape(&cfg.rauthy_public);
@@ -389,7 +397,8 @@ pub fn usuarios(
             } else {
                 ("", r#"<p class="hint">Esta app no tiene grupo exigido: el usuario podrá entrar en cuanto fije su contraseña.</p>"#)
             };
-            format!(r#"<section class="card"><h2>Invitar</h2><form method="post" action="/apps/{name}/usuarios" class="inline">{csrf_field}<input name="action" type="hidden" value="invite"><label for="invite-email">Correo</label><input id="invite-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant}<button class="primary">Invitar</button></form>{grant_note}<p class="hint">Rauthy envía un correo con un enlace para que la persona fije su contraseña.</p></section><section class="card"><h2>Usuarios de Rauthy</h2><p class="muted">Son los usuarios de todo el servidor, no solo de esta app. La columna Acceso indica si pueden entrar en <strong>{name}</strong>; se cambia en la pestaña <a href="/apps/{name}/acceso">Acceso</a>.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Nombre</th><th>Estado</th><th>Acceso</th><th title="Ha entrado alguna vez en la app">En la app</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>{more}<p class="hint">Desactivar una cuenta le impide entrar en <strong>todas</strong> las apps. No se puede desactivar a los administradores de Rauthy ni a tu propia cuenta.</p></section>{orphans}"#)
+            let grant_create = grant;
+            format!(r#"<section class="card"><h2>Invitar</h2><form method="post" action="/apps/{name}/usuarios" class="inline">{csrf_field}<input name="action" type="hidden" value="invite"><label for="invite-email">Correo</label><input id="invite-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant}<button class="primary">Invitar</button></form>{grant_note}<p class="hint">Rauthy envía un correo con un enlace para que la persona fije su contraseña.</p></section><section class="card"><h2>Crear con contraseña inicial</h2><p class="muted">Para quien no puede esperar al correo o no tiene acceso a él. El panel genera la contraseña y te la muestra <strong>una sola vez</strong>: entrégasela por un canal seguro.</p><form method="post" action="/apps/{name}/usuarios" class="inline">{csrf_field}<input name="action" type="hidden" value="create"><label for="create-email">Correo</label><input id="create-email" name="email" type="email" required maxlength="254" autocomplete="off">{grant_create}<button>Crear con contraseña</button></form><p class="hint">Con SMTP activo, Rauthy envía igualmente su aviso de alta. La contraseña caduca a los 180 días y la persona puede cambiarla en su cuenta de Rauthy.</p></section><section class="card"><h2>Usuarios de Rauthy</h2><p class="muted">Son los usuarios de todo el servidor, no solo de esta app. La columna Acceso indica si pueden entrar en <strong>{name}</strong>; se cambia en la pestaña <a href="/apps/{name}/acceso">Acceso</a>.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Nombre</th><th>Estado</th><th>Acceso</th><th title="Ha entrado alguna vez en la app">En la app</th><th>Último acceso</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>{more}<p class="hint">Desactivar una cuenta le impide entrar en <strong>todas</strong> las apps. No se puede desactivar a los administradores de Rauthy ni a tu propia cuenta.</p></section>{orphans}"#)
         }
     };
     let page = format!("{}{}{body}", app_header(cfg, app, "usuarios"), notice_html(notice));

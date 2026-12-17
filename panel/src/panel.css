@@ -43,3 +43,4 @@ form.record input:not([type=checkbox]),form.record select,form.record textarea{w
 form.record textarea{font-family:ui-monospace,monospace;font-size:13px}
 dl.info{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:12px 0}dl.info dt{color:var(--muted)}dl.info dd{margin:0;overflow-wrap:anywhere}
 button.danger{background:var(--danger);border-color:var(--danger);color:white}
+code.secret{font-size:18px;padding:6px 10px;background:#f5f7fb;border:1px solid var(--line);border-radius:6px;user-select:all}

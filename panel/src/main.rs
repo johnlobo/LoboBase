@@ -330,12 +330,28 @@ async fn change_users(
         Err(response) => return response,
     };
     let guard = cfg.lock.lock().await;
-    let result = apply_users(&cfg, &app, &form, &session.email).await;
+    // La contraseña inicial solo existe en esta variable: no se registra ni se guarda.
+    let mut credentials: Option<(String, String)> = None;
+    let result = if form.action == "create" {
+        match create_account(&cfg, &app, &form).await {
+            Ok(created) => {
+                credentials = Some(created);
+                Ok("created")
+            }
+            Err(e) => Err(e),
+        }
+    } else {
+        apply_users(&cfg, &app, &form, &session.email).await
+    };
     // `pb::app_users` toma el mismo candado: hay que soltarlo antes de volver a dibujar la página.
     drop(guard);
     let target = form.email.clone().or_else(|| form.user.clone()).unwrap_or_default();
     cfg.activity.record(&session.email, &app.name, &format!("usuarios-{}", form.action.chars().take(12).collect::<String>()), &target, result.is_ok());
     match result {
+        Ok(_) if credentials.is_some() => {
+            let (account, password) = credentials.take().unwrap_or_default();
+            ([(header::CACHE_CONTROL, "no-store")], views::credenciales(&cfg, &app, &session.email, &session.csrf, &account, &password)).into_response()
+        }
         Ok(code) => Redirect::to(&format!("/apps/{}/usuarios?ok={code}", app.name)).into_response(),
         Err((status, message)) => {
             let data = rauthy::directory(&cfg, &app.name).await.map_err(|e| rauthy::friendly(&e));
@@ -507,6 +523,36 @@ async fn apply_schema(cfg: &Config, app: &docker::App, form: &SchemaForm) -> Res
     }
 }
 
+/// Alta con contraseña inicial: devuelve el correo y la contraseña para mostrarlos una vez.
+async fn create_account(cfg: &Config, app: &docker::App, form: &UsersForm) -> Result<(String, String), Failure> {
+    let email = form.email.as_deref().unwrap_or_default().trim().to_lowercase();
+    if !rauthy::valid_email(&email) {
+        return Err(bad("Correo no válido."));
+    }
+    let groups = access_groups(cfg, app, form.access.is_some()).await?;
+    match rauthy::create_with_password(cfg, &email, &groups).await {
+        Ok((user, password)) => Ok((user.email, password)),
+        Err((true, _)) => Err((StatusCode::BAD_GATEWAY, "La cuenta se creó, pero no se pudo fijar la contraseña. La persona puede usar el enlace del correo de alta, o puedes desactivarla desde la lista.".to_string())),
+        Err((false, e)) => Err(upstream(e)),
+    }
+}
+
+/// Grupos con los que se crea una cuenta nueva: el que da acceso a la app, si se pide.
+async fn access_groups(cfg: &Config, app: &docker::App, grant: bool) -> Result<Vec<String>, Failure> {
+    let mut groups = Vec::new();
+    if grant {
+        let client = rauthy::client(cfg, &app.name).await.map_err(upstream)?;
+        if let Some(prefix) = rauthy::prefix_of(&client) {
+            let all = rauthy::groups(cfg).await.map_err(upstream)?;
+            match rauthy::invite_group(&all, &prefix) {
+                Some(group) => groups.push(group.name.clone()),
+                None => return Err(bad("No existe ningún grupo para dar acceso a esta app. Créalo antes en Rauthy.")),
+            }
+        }
+    }
+    Ok(groups)
+}
+
 async fn apply_users(cfg: &Config, app: &docker::App, form: &UsersForm, admin_email: &str) -> Result<&'static str, Failure> {
     match form.action.as_str() {
         "invite" => {
@@ -514,17 +560,7 @@ async fn apply_users(cfg: &Config, app: &docker::App, form: &UsersForm, admin_em
             if !rauthy::valid_email(&email) {
                 return Err(bad("Correo no válido."));
             }
-            let mut groups = Vec::new();
-            if form.access.is_some() {
-                let client = rauthy::client(cfg, &app.name).await.map_err(upstream)?;
-                if let Some(prefix) = rauthy::prefix_of(&client) {
-                    let all = rauthy::groups(cfg).await.map_err(upstream)?;
-                    match rauthy::invite_group(&all, &prefix) {
-                        Some(group) => groups.push(group.name.clone()),
-                        None => return Err(bad("No existe ningún grupo para dar acceso a esta app. Créalo antes en Rauthy.")),
-                    }
-                }
-            }
+            let groups = access_groups(cfg, app, form.access.is_some()).await?;
             rauthy::invite(cfg, &email, &groups).await.map_err(upstream)?;
             Ok("invited")
         }

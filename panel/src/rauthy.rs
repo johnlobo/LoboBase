@@ -237,6 +237,48 @@ pub async fn invite(cfg: &Config, email: &str, groups: &[String]) -> Result<User
     Ok(user_of(&created))
 }
 
+/// Contraseña inicial: 16 letras y cifras en cuatro grupos separados por guiones. Cumple las
+/// políticas habituales (mayúscula, minúscula, cifra y símbolo) y se sortea sin sesgo.
+pub fn generate_password() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    // Se descartan los bytes que no caben en un múltiplo del alfabeto, para no favorecer a unos símbolos.
+    let limit = 256 - 256 % ALPHABET.len();
+    loop {
+        let mut chars = Vec::with_capacity(16);
+        while chars.len() < 16 {
+            let mut buf = [0u8; 32];
+            getrandom::fill(&mut buf).expect("sin fuente de aleatoriedad");
+            chars.extend(buf.iter().filter(|b| (**b as usize) < limit).map(|b| ALPHABET[*b as usize % ALPHABET.len()]));
+        }
+        chars.truncate(16);
+        let has = |f: fn(&u8) -> bool| chars.iter().any(f);
+        if has(u8::is_ascii_uppercase) && has(u8::is_ascii_lowercase) && has(u8::is_ascii_digit) {
+            return chars.chunks(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join("-");
+        }
+    }
+}
+
+/// Nombre y apellido provisionales: Rauthy exige ambos para fijar una contraseña. Se toma la parte
+/// local del correo (solo letras y cifras) y la persona puede cambiarlos en su cuenta.
+pub fn placeholder_names(email: &str) -> (String, String) {
+    let local: String = email.split('@').next().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(32).collect();
+    (if local.is_empty() { "Usuario".to_string() } else { local }, "Usuario".to_string())
+}
+
+/// Crea la cuenta y le fija una contraseña inicial, que se devuelve una sola vez. El error indica
+/// si la cuenta llegó a crearse (`true`): en ese caso la persona aún puede usar el enlace del correo.
+pub async fn create_with_password(cfg: &Config, email: &str, groups: &[String]) -> Result<(User, String), (bool, String)> {
+    let user = invite(cfg, email, groups).await.map_err(|e| (false, e))?;
+    let password = generate_password();
+    let (given, family) = placeholder_names(email);
+    let body = json!({
+        "email": email, "given_name": given, "family_name": family, "language": "es",
+        "roles": [], "groups": groups, "enabled": true, "email_verified": false, "password": password,
+    });
+    rauthy(cfg, Method::PUT, &format!("/users/{}", user.id), Some(body)).await.map_err(|e| (true, e))?;
+    Ok((User { name: format!("{given} {family}"), ..user }, password))
+}
+
 pub async fn set_enabled(cfg: &Config, id: &str, enabled: bool) -> Result<(), String> {
     rauthy(
         cfg,
@@ -258,6 +300,28 @@ pub fn invite_group<'a>(groups: &'a [Group], prefix: &str) -> Option<&'a Group> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_contrasena_inicial_cumple_las_politicas_y_no_se_repite() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..200 {
+            let p = generate_password();
+            assert_eq!(p.len(), 19, "{p}");
+            assert_eq!(p.matches('-').count(), 3);
+            assert!(p.chars().any(|c| c.is_ascii_uppercase()) && p.chars().any(|c| c.is_ascii_lowercase()) && p.chars().any(|c| c.is_ascii_digit()));
+            assert!(p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+            assert!(!p.contains(['0', 'O', '1', 'l', 'I']), "sin caracteres ambiguos: {p}");
+            assert!(seen.insert(p));
+        }
+    }
+
+    #[test]
+    fn nombres_provisionales_validos() {
+        assert_eq!(placeholder_names("ana@example.test"), ("ana".into(), "Usuario".into()));
+        assert_eq!(placeholder_names("Ana.López+x@example.test").0, "AnaLpezx");
+        assert_eq!(placeholder_names("+++@example.test").0, "Usuario");
+        assert_eq!(placeholder_names(&format!("{}@x.es", "a".repeat(80))).0.len(), 32);
+    }
 
     fn g(name: &str) -> Group {
         Group { id: name.into(), name: name.into() }

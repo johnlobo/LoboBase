@@ -100,6 +100,7 @@ pub fn label(action: &str) -> &str {
         "acceso-group" => "Cambiar el grupo exigido",
         "acceso-redirects" => "Cambiar los retornos",
         "usuarios-invite" => "Invitar a un usuario",
+        "usuarios-create" => "Crear un usuario con contraseña inicial",
         "usuarios-enable" => "Reactivar una cuenta",
         "usuarios-disable" => "Desactivar una cuenta",
         "colecciones-apply" => "Aplicar el esquema",
