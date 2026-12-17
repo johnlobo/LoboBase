@@ -73,6 +73,19 @@ pestaña **Usuarios** de cada app. No hay registro público.
 app si lo marcas). Recibe un mensaje para poner su contraseña (necesita SMTP). También se puede
 hacer en Rauthy: *Users → nuevo usuario*.
 
+**Crear con contraseña inicial.** Si la persona no puede esperar al correo, usa **Crear con
+contraseña** en la misma pestaña. El panel genera una contraseña (por ejemplo `Xk4m-9PqW-…`), te la
+muestra **una sola vez** y no la guarda: ni en el panel ni en Actividad. Entrégasela por un canal
+seguro. Detalles:
+
+- La cuenta puede entrar de inmediato, pero su correo queda **sin verificar**.
+- La contraseña caduca a los 180 días; la persona puede cambiarla en su cuenta de Rauthy.
+- Con SMTP activo, Rauthy envía igualmente su aviso de alta con el enlace.
+- Nombre y apellido se rellenan con valores provisionales (la parte local del correo y «Usuario»),
+  porque Rauthy los exige; se pueden editar en Rauthy.
+- Si algo falla a medias, la cuenta puede haberse creado sin contraseña: el panel lo avisa y la
+  persona puede usar el enlace del correo.
+
 **Grupos.** Sirven para limitar quién entra en cada app. En la pestaña **Acceso**:
 
 1. Elige el grupo que se exige (por ejemplo `miapp-users`; el grupo se crea en Rauthy, *Groups*).

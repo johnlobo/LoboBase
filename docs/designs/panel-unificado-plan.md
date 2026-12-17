@@ -283,3 +283,11 @@ Estado (2026-12-17): hecho en `feat/panel-unificado`, sin desplegar.
 - El modelo propio de usuario, grupo, colección y registro.
 - El registro de actividad.
 - Lo que se descartaría: la capa que habla con Rauthy y con PocketBase.
+
+## Anexo: alta con contraseña inicial (2026-12-17)
+
+Pedido tras publicar la v1.2.0. En Rauthy 0.38.3 `POST /users` **no acepta contraseña** (`NewUserRequest` no tiene el campo; lo ignora sin error). Lo que sí funciona, comprobado en el Rauthy local, es crear la cuenta y después `PUT /users/{id}` con `password`, que exige también `given_name` y `family_name`. La cuenta pasa a `account_type: password`, entra por el login normal y Rauthy le pone caducidad de 180 días. El correo sigue sin verificar.
+
+- El panel genera la contraseña (16 caracteres sin ambiguos, con guiones, sorteo sin sesgo) y la muestra una vez en una página `no-store`. No va en la URL, ni en logs, ni en Actividad (se anota `usuarios-create` con el correo).
+- Límite: `POST /users` ya envía el aviso de alta de Rauthy; no se puede evitar desde la API. Con SMTP activo la persona lo recibe igualmente.
+- No se ha podido comprobar contra el SMTP real; el entorno local no tiene.
