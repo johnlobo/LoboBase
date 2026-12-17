@@ -5,6 +5,7 @@ mod branding;
 mod keys;
 mod pb;
 mod rauthy;
+mod activity;
 mod recordviews;
 mod records;
 mod schema;
@@ -45,6 +46,10 @@ pub struct Config {
     pub lock: tokio::sync::Mutex<()>,
     /// Sesiones reutilizables de PocketBase para las pestañas del panel.
     pub pool: pb::Pool,
+    /// Registro de quién cambió qué.
+    pub activity: activity::Log,
+    /// Oculta los enlaces a las interfaces nativas de PocketBase y Rauthy (`PANEL_HIDE_NATIVE`).
+    pub hide_native: bool,
 }
 
 fn var(name: &str) -> String {
@@ -54,6 +59,7 @@ fn var(name: &str) -> String {
 #[tokio::main]
 async fn main() {
     let key_dir = std::env::var("PANEL_DATA_DIR").unwrap_or_else(|_| "/data".into());
+    let activity = activity::Log::open(key_dir.clone().into());
     let cfg = Arc::new(Config {
         keys: std::sync::Mutex::new(keys::Store::open(key_dir.into()).expect("almacenamiento de gestión")),
         limits: Default::default(),
@@ -78,6 +84,8 @@ async fn main() {
             .expect("cliente HTTP"),
         lock: Default::default(),
         pool: Default::default(),
+        activity,
+        hide_native: matches!(std::env::var("PANEL_HIDE_NATIVE").as_deref(), Ok("1" | "true")),
         app_url_template: std::env::var("APP_URL_TEMPLATE").ok().filter(|t| t.contains("{name}")),
     });
     if pb::recover(&cfg).await.is_err() {
@@ -100,6 +108,7 @@ async fn main() {
         .route("/apps/{name}/registros/{col}/nuevo", get(records::new_form))
         .route("/apps/{name}/registros/{col}/{id}", get(records::edit_form).post(records::update))
         .route("/apps/{name}/registros/{col}/{id}/borrar", get(records::confirm_delete).post(records::delete))
+        .route("/apps/{name}/actividad", get(app_activity))
         .route("/apps/{name}/avanzado", get(app_advanced))
         .nest("/api/v1", api::secured(cfg.clone()))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
@@ -194,10 +203,26 @@ struct AccessQuery {
     ok: Option<String>,
 }
 
+async fn app_activity(State(cfg): State<Arc<Config>>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    let Some(session) = auth::session(&cfg, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    match find_app(&cfg, &name).await {
+        Ok(app) => {
+            let entries = cfg.activity.recent(&app.name, views::ACTIVITY_SHOWN);
+            ([(header::CACHE_CONTROL, "no-store")], views::actividad(&cfg, &app, &session.email, &session.csrf, &entries)).into_response()
+        }
+        Err(response) => response,
+    }
+}
+
 async fn app_advanced(State(cfg): State<Arc<Config>>, headers: HeaderMap, Path(name): Path<String>) -> Response {
     let Some(session) = auth::session(&cfg, &headers) else {
         return Redirect::to("/login").into_response();
     };
+    if cfg.hide_native {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     match find_app(&cfg, &name).await {
         Ok(app) => ([(header::CACHE_CONTROL, "no-store")], views::avanzado(&cfg, &app, &session.email, &session.csrf)).into_response(),
         Err(response) => response,
@@ -249,11 +274,8 @@ async fn change_access(
     };
     let _guard = cfg.lock.lock().await;
     let result = apply_access(&cfg, &app, &form).await;
-    eprintln!(
-        "gestion app={} accion=acceso-{} admin={} resultado={}",
-        app.name, form.action.chars().take(12).collect::<String>(), session.email,
-        if result.is_ok() { "ok" } else { "error" }
-    );
+    let target = form.user.clone().or_else(|| form.group.clone()).unwrap_or_default();
+    cfg.activity.record(&session.email, &app.name, &format!("acceso-{}", form.action.chars().take(12).collect::<String>()), &target, result.is_ok());
     match result {
         Ok(code) => Redirect::to(&format!("/apps/{}/acceso?ok={code}", app.name)).into_response(),
         Err((status, message)) => {
@@ -311,11 +333,8 @@ async fn change_users(
     let result = apply_users(&cfg, &app, &form, &session.email).await;
     // `pb::app_users` toma el mismo candado: hay que soltarlo antes de volver a dibujar la página.
     drop(guard);
-    eprintln!(
-        "gestion app={} accion=usuarios-{} admin={} resultado={}",
-        app.name, form.action.chars().take(12).collect::<String>(), session.email,
-        if result.is_ok() { "ok" } else { "error" }
-    );
+    let target = form.email.clone().or_else(|| form.user.clone()).unwrap_or_default();
+    cfg.activity.record(&session.email, &app.name, &format!("usuarios-{}", form.action.chars().take(12).collect::<String>()), &target, result.is_ok());
     match result {
         Ok(code) => Redirect::to(&format!("/apps/{}/usuarios?ok={code}", app.name)).into_response(),
         Err((status, message)) => {
@@ -406,11 +425,10 @@ async fn change_collections(
         Err(response) => return response,
     };
     let outcome = apply_schema(&cfg, &app, &form).await;
-    eprintln!(
-        "gestion app={} accion=colecciones-{} admin={} resultado={}",
-        app.name, form.action.chars().take(12).collect::<String>(), session.email,
-        if matches!(outcome, Ok(SchemaOutcome::Applied(_)) | Ok(SchemaOutcome::Plan(..))) { "ok" } else { "error" }
-    );
+    // Ver el plan no cambia nada: solo se anota el intento de aplicar.
+    if form.action == "apply" {
+        cfg.activity.record(&session.email, &app.name, "colecciones-apply", "", matches!(outcome, Ok(SchemaOutcome::Applied(_))));
+    }
     match outcome {
         Ok(SchemaOutcome::Applied(warnings)) => {
             let code = if warnings.is_empty() { "schema" } else { "schema-warn" };
@@ -656,11 +674,15 @@ async fn delete_app(
     }
 
     let target = name.clone();
+    let admin = auth::session(&cfg, &headers).map(|s| s.email).unwrap_or_default();
+    let log = cfg.clone();
     let task = tokio::spawn(async move {
         let _guard = cfg.lock.lock().await;
         delete::delete_app(&cfg, &target).await
     });
-    match task.await {
+    let outcome = task.await;
+    log.activity.record(&admin, &name, "app-borrar", "", matches!(outcome, Ok(Ok(()))));
+    match outcome {
         Ok(Ok(())) => (StatusCode::OK, page(&format!("<p>App {name} borrada.</p>{back}"))),
         Ok(Err(e)) => fail(StatusCode::BAD_GATEWAY, &e),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
@@ -693,11 +715,16 @@ async fn new_app(
     }
 
     // En una tarea aparte: si el navegador se cierra, el alta (o su deshacer) termina igual.
+    let admin = auth::session(&cfg, &headers).map(|s| s.email).unwrap_or_default();
+    let log = cfg.clone();
+    let logged = name.clone();
     let task = tokio::spawn(async move {
         let _guard = cfg.lock.lock().await;
         create::create_app(&cfg, &name).await
     });
-    match task.await {
+    let outcome = task.await;
+    log.activity.record(&admin, &logged, "app-crear", "", matches!(outcome, Ok(Ok(_))));
+    match outcome {
         Ok(Ok(c)) => (
             StatusCode::OK,
             page(&format!(
@@ -764,12 +791,8 @@ async fn manage_key(
                 .map(|_| "<p>Clave revocada.</p>".into())
         }
     };
-    eprintln!(
-        "gestion app={} accion=clave-{} resultado={}",
-        app.name,
-        form.action,
-        if result.is_ok() { "ok" } else { "error" }
-    );
+    let admin = auth::session(&cfg, &headers).map(|s| s.email).unwrap_or_default();
+    cfg.activity.record(&admin, &app.name, &format!("clave-{}", form.action), "", result.is_ok());
     let (status, message) = match result {
         Ok(body) => (StatusCode::OK, body),
         Err(_) => (
@@ -856,6 +879,8 @@ mod ui_dump {
             http: reqwest::Client::new(),
             lock: Default::default(),
             pool: Default::default(),
+            activity: activity::Log::open(dir.join("act")),
+            hide_native: false,
             app_url_template: Some("https://{name}.apps.example.test".into()),
         };
         let app = docker::App { id: "0".repeat(64), name: "ensayo1".into(), port: 8100, status: "Up 2 hours".into() };

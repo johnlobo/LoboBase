@@ -406,8 +406,9 @@ fn guard(cfg: &Config, headers: &HeaderMap, form: &[(String, String)]) -> Result
     }
 }
 
-fn audit(app: &str, action: &str, col: &str, id: &str, admin: &str, ok: bool) {
-    eprintln!("gestion app={app} accion=registro-{action} coleccion={col} id={id} admin={admin} resultado={}", if ok { "ok" } else { "error" });
+fn audit(cfg: &Config, app: &str, action: &str, col: &str, id: &str, admin: &str, ok: bool) {
+    let target = if id.is_empty() { col.to_string() } else { format!("{col}/{id}") };
+    cfg.activity.record(admin, app, &format!("registro-{action}"), &target, ok);
 }
 
 /// Vuelve a mostrar el formulario con lo escrito y el motivo del rechazo.
@@ -460,16 +461,16 @@ pub async fn create(State(cfg): State<Arc<Config>>, headers: HeaderMap, Path((na
     }).await;
     match result {
         Err(_) => {
-            audit(&app.name, "crear", &col, "", &session.email, false);
+            audit(&cfg, &app.name, "crear", &col, "", &session.email, false);
             message_page(StatusCode::BAD_GATEWAY, &app.name, "No se pudo completar la operación con la app.")
         }
         Ok(v) => match v["invalid"].as_str() {
             Some(m) => {
-                audit(&app.name, "crear", &col, "", &session.email, false);
+                audit(&cfg, &app.name, "crear", &col, "", &session.email, false);
                 reject(&cfg, &app, &session, &col, None, &form, m).await
             }
             None => {
-                audit(&app.name, "crear", &col, v["id"].as_str().unwrap_or_default(), &session.email, true);
+                audit(&cfg, &app.name, "crear", &col, v["id"].as_str().unwrap_or_default(), &session.email, true);
                 Redirect::to(&format!("/apps/{}/registros/{col}?ok=created", app.name)).into_response()
             }
         },
@@ -523,16 +524,16 @@ pub async fn update(State(cfg): State<Arc<Config>>, headers: HeaderMap, Path((na
     }).await;
     match result {
         Err(_) => {
-            audit(&app.name, "editar", &col, &id, &session.email, false);
+            audit(&cfg, &app.name, "editar", &col, &id, &session.email, false);
             message_page(StatusCode::BAD_GATEWAY, &app.name, "No se pudo completar la operación con la app.")
         }
         Ok(v) => match v["invalid"].as_str() {
             Some(m) => {
-                audit(&app.name, "editar", &col, &id, &session.email, false);
+                audit(&cfg, &app.name, "editar", &col, &id, &session.email, false);
                 reject(&cfg, &app, &session, &col, Some(&id), &form, m).await
             }
             None => {
-                audit(&app.name, "editar", &col, &id, &session.email, true);
+                audit(&cfg, &app.name, "editar", &col, &id, &session.email, true);
                 Redirect::to(&format!("/apps/{}/registros/{col}?ok=saved", app.name)).into_response()
             }
         },
@@ -594,7 +595,7 @@ pub async fn delete(State(cfg): State<Arc<Config>>, headers: HeaderMap, Path((na
         }
     }).await;
     let ok = matches!(&result, Ok(v) if v["invalid"].is_null());
-    audit(&app.name, "borrar", &col, &id, &session.email, ok);
+    audit(&cfg, &app.name, "borrar", &col, &id, &session.email, ok);
     match result {
         Err(_) => message_page(StatusCode::BAD_GATEWAY, &app.name, "No se pudo completar la operación con la app."),
         Ok(v) => match v["invalid"].as_str() {

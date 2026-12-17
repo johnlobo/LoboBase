@@ -246,7 +246,7 @@ async fn apply(
             }
         })
         .await;
-        audit(&app, "schema", result.is_ok());
+        audit(&cfg, &app, "schema", result.is_ok());
         result.map(Json)
     })
     .await
@@ -373,19 +373,15 @@ where
             Ok(Json(public_app(&cfg, &app, &value)))
         }
         .await;
-        audit(&app, action, result.is_ok());
+        audit(&cfg, &app, action, result.is_ok());
         result
     })
     .await
     .map_err(|_| Error::upstream())?
 }
 
-fn audit(app: &App, action: &str, ok: bool) {
-    eprintln!(
-        "gestion app={} accion={action} resultado={}",
-        app.name,
-        if ok { "ok" } else { "error" }
-    );
+fn audit(cfg: &Config, app: &App, action: &str, ok: bool) {
+    cfg.activity.record(crate::activity::API_ACTOR, &app.name, action, "", ok);
 }
 
 pub fn secured(cfg: Arc<Config>) -> Router<Arc<Config>> {

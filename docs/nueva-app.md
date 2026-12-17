@@ -28,23 +28,28 @@ con Rauthy: no hay contraseñas propias de la app ni registro público.
 
 ## 2. Decidir quién puede entrar
 
-**Cualquier usuario de Rauthy puede entrar en cualquier app.** Para limitarlo, en
-`https://ID/auth/v1/admin`:
+**Cualquier usuario de Rauthy puede entrar en cualquier app.** Para limitarlo, en el panel, pestaña
+**Acceso** de la app:
 
-1. **Groups:** crea un grupo, por ejemplo `miapp-users`.
-2. **Users:** añade el grupo a quien deba entrar.
-3. **Clients → `app-miapp`:** pon `miapp-users` como restricción de grupo (*restrict group prefix*).
+1. Elige el grupo que se exige, por ejemplo `miapp-users` (créalo antes en Rauthy, *Groups*).
+2. Añade al grupo a quien deba entrar.
 
 La restricción es por **prefijo**: también entra quien tenga un grupo que empiece igual.
 
-Para dar de alta a alguien, créalo en **Users**; recibirá un correo para poner su contraseña
-(necesita SMTP configurado).
+Para dar de alta a alguien, usa la pestaña **Usuarios**: escribe su correo e invítale. Recibirá un
+correo para poner su contraseña (necesita SMTP configurado). Si no marcas el acceso, la invitación
+no le da entrada a esta app hasta que lo añadas en **Acceso**.
 
 ## 3. Definir los datos
 
 Puedes hacerlo a mano o [pedírselo a una IA](datos-con-ia.md).
 
-En `https://miapp.apps.DOMINIO/_/`, con la contraseña del paso 1:
+**Desde el panel.** En la pestaña **Colecciones** pega el esquema en JSON: primero te muestra el
+plan de cambios y, si te cuadra, lo aplicas. Solo añade y modifica; no borra nada. En **Registros**
+puedes ver, crear, editar y borrar datos para probar.
+
+**En PocketBase.** Si prefieres su interfaz, en `https://miapp.apps.DOMINIO/_/` (pestaña
+**Avanzado**), con la contraseña del paso 1:
 
 1. Crea las colecciones. Para datos de cada usuario, añade un campo `owner` de tipo *relation*
    hacia `users`.

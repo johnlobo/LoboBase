@@ -232,6 +232,16 @@ Fuera de alcance: subir y descargar archivos, editar campos `file` y `password`,
 
 ### Fase 6. Actividad y cierre
 
+Estado (2026-12-17): hecho en `feat/panel-unificado`, sin desplegar.
+
+- Pestaña **Actividad**: últimas 100 acciones de la app (fecha UTC, administrador, acción, sobre qué, resultado). Fichero `actividad.jsonl` en el volumen del panel, modo 0600, rotado a 1 MiB con un fichero anterior conservado. Lo que antes iba solo a `eprintln!` ahora pasa por `activity::Log::record`, que escribe el fichero y mantiene la línea de log del servicio.
+- Se registran: crear y borrar app, claves, Acceso, Usuarios, aplicar esquema y registros; la API de gestión consta como «clave de gestión». Ver el plan de un esquema no se registra, porque no cambia nada.
+- No se guardan contenidos de registros, contraseñas ni claves. Sí el correo de la persona invitada, que es lo que se quiere saber.
+- `PANEL_HIDE_NATIVE=1` oculta los enlaces a PocketBase y Rauthy y la pestaña Avanzado (que responde 404). No es una medida de seguridad.
+- Documentación actualizada: `manual.md`, `nueva-app.md`, `integracion.md`.
+- Pruebas: 8 de `activity.rs` (orden, filtro por app, una línea por entrada, recorte, líneas corruptas, rotación, permisos) y, con navegador, la pestaña con una acción correcta y una fallida y el modo oculto.
+- Límite conocido: el registro cubre lo hecho por el panel; lo que se haga entrando directamente en Rauthy o PocketBase no consta.
+
 - Registro de actividad, ocultar enlaces nativos por configuración y actualizar `manual.md`,
   `nueva-app.md` e `integracion.md`.
 - Criterio de salida: el flujo completo «crear app → dar acceso a un usuario → definir colecciones →

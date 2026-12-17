@@ -12,7 +12,7 @@ fn layout(sidebar: &str, account: &str, body: &str) -> Html<String> {
 
 pub(crate) fn authenticated(cfg: &Config, email: &str, csrf: &str, body: &str) -> Html<String> {
     let admin = format!("{}/admin", escape(&cfg.rauthy_public));
-    let sidebar = format!(r#"<a href="{admin}/users" target="_blank" rel="noopener">Usuarios ↗</a><a href="{admin}/groups" target="_blank" rel="noopener">Grupos ↗</a><a href="{admin}/clients" target="_blank" rel="noopener">Clientes OIDC ↗</a>"#);
+    let sidebar = if cfg.hide_native { String::new() } else { format!(r#"<a href="{admin}/users" target="_blank" rel="noopener">Usuarios ↗</a><a href="{admin}/groups" target="_blank" rel="noopener">Grupos ↗</a><a href="{admin}/clients" target="_blank" rel="noopener">Clientes OIDC ↗</a>"#) };
     let account = format!(r#"<div class="account"><span>{}</span><form method="post" action="/logout"><input name="csrf" type="hidden" value="{}"><button>Salir</button></form></div>"#, escape(email), escape(csrf));
     layout(&sidebar, &account, body)
 }
@@ -56,16 +56,24 @@ pub fn index(cfg: &Config, apps: Result<Vec<App>, String>, email: &str, csrf: &s
 pub fn detail(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> {
     let name = escape(&app.name);
     let url = escape(&cfg.app_url(&app.name, app.port));
-    let body = format!(r##"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{badge}<a class="btn primary" href="{url}/_/" target="_blank" rel="noopener">Abrir datos ↗</a></div></div>{tabs}<div class="detail-grid"><div><section class="card" id="conexion"><h2>Conectar tu aplicación</h2><p class="muted">Usa esta URL con el SDK de PocketBase o la API REST.</p><label>URL pública</label><div class="endpoint"><code>{url}</code><button type="button" data-copy="endpoint" hidden>Copiar URL</button></div><span id="endpoint" hidden>{url}</span>{snippet}<button type="button" data-copy="example" hidden>Copiar ejemplo</button><span id="example" hidden>{example}</span></section><section class="card" id="claves"><h2>Clave de gestión</h2><p class="muted">Permite configurar solo esta app. Guarda la clave en <code>LOBOBASE_KEY</code> en el entorno de tu proyecto.</p><p class="notice">Por seguridad, las claves generadas no se pueden volver a consultar.</p><form method="post" action="/apps/{name}/key"><input name="csrf" type="hidden" value="{csrf}"><div class="actions"><button class="primary" name="action" value="issue">Generar clave</button><button name="action" value="revoke">Revocar clave</button></div></form><p class="hint">Generar otra clave revoca la anterior.</p></section></div><div><section class="card"><h2>Información de la app</h2><dl><dt>Nombre</dt><dd>{name}</dd><dt>Estado</dt><dd>{badge}</dd><dt>Motor</dt><dd>PocketBase</dd><dt>Cliente OIDC</dt><dd><code>app-{name}</code></dd></dl></section><section class="card"><h2>Accesos rápidos</h2><p class="muted">Administra los datos y comprueba el acceso de tus usuarios.</p><div class="quick-links"><a class="btn" href="{url}/_/" target="_blank" rel="noopener">Abrir PocketBase ↗</a><a class="btn" href="{url}/" target="_blank" rel="noopener">Probar login ↗</a></div></section><section class="card danger-zone"><h2>Eliminar aplicación</h2><p class="muted">Elimina la aplicación, todos sus datos y ficheros y su login en Rauthy. No se puede deshacer.</p><a class="btn danger" href="/apps/{name}/delete">Borrar {name}</a></section></div></div><p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>"##,
-        tabs=tabs(&name, "conexion"), badge=badge(app), snippet=snippet(&cfg.app_url(&app.name, app.port)), csrf=escape(csrf),
+    let body = format!(r##"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{badge}{open_data}</div></div>{tabs}<div class="detail-grid"><div><section class="card" id="conexion"><h2>Conectar tu aplicación</h2><p class="muted">Usa esta URL con el SDK de PocketBase o la API REST.</p><label>URL pública</label><div class="endpoint"><code>{url}</code><button type="button" data-copy="endpoint" hidden>Copiar URL</button></div><span id="endpoint" hidden>{url}</span>{snippet}<button type="button" data-copy="example" hidden>Copiar ejemplo</button><span id="example" hidden>{example}</span></section><section class="card" id="claves"><h2>Clave de gestión</h2><p class="muted">Permite configurar solo esta app. Guarda la clave en <code>LOBOBASE_KEY</code> en el entorno de tu proyecto.</p><p class="notice">Por seguridad, las claves generadas no se pueden volver a consultar.</p><form method="post" action="/apps/{name}/key"><input name="csrf" type="hidden" value="{csrf}"><div class="actions"><button class="primary" name="action" value="issue">Generar clave</button><button name="action" value="revoke">Revocar clave</button></div></form><p class="hint">Generar otra clave revoca la anterior.</p></section></div><div><section class="card"><h2>Información de la app</h2><dl><dt>Nombre</dt><dd>{name}</dd><dt>Estado</dt><dd>{badge}</dd><dt>Motor</dt><dd>PocketBase</dd><dt>Cliente OIDC</dt><dd><code>app-{name}</code></dd></dl></section><section class="card"><h2>Accesos rápidos</h2><p class="muted">Administra los datos y comprueba el acceso de tus usuarios.</p><div class="quick-links">{open_pb}<a class="btn" href="{url}/" target="_blank" rel="noopener">Probar login ↗</a></div></section><section class="card danger-zone"><h2>Eliminar aplicación</h2><p class="muted">Elimina la aplicación, todos sus datos y ficheros y su login en Rauthy. No se puede deshacer.</p><a class="btn danger" href="/apps/{name}/delete">Borrar {name}</a></section></div></div><p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>"##,
+        tabs=tabs(&name, "conexion", cfg.hide_native), open_data=open_data(&url, cfg.hide_native), open_pb=open_pb(&url, cfg.hide_native), badge=badge(app), snippet=snippet(&cfg.app_url(&app.name, app.port)), csrf=escape(csrf),
         example=escape(&format!("import PocketBase from 'pocketbase';\n\nconst pb = new PocketBase('{}');\n\nawait pb.collection('users').authWithOAuth2({{ provider: 'oidc' }});", cfg.app_url(&app.name, app.port)))
     );
     authenticated(cfg, email, csrf, &body)
 }
 
-fn tabs(name: &str, current: &str) -> String {
-    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("colecciones", "Colecciones", "/colecciones"), ("registros", "Registros", "/registros"), ("avanzado", "Avanzado", "/avanzado")];
-    let links = items.iter().map(|(id, label, path)| {
+fn open_data(url: &str, hide: bool) -> String {
+    if hide { String::new() } else { format!(r#"<a class="btn primary" href="{url}/_/" target="_blank" rel="noopener">Abrir datos ↗</a>"#) }
+}
+
+fn open_pb(url: &str, hide: bool) -> String {
+    if hide { String::new() } else { format!(r#"<a class="btn" href="{url}/_/" target="_blank" rel="noopener">Abrir PocketBase ↗</a>"#) }
+}
+
+fn tabs(name: &str, current: &str, hide_native: bool) -> String {
+    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("colecciones", "Colecciones", "/colecciones"), ("registros", "Registros", "/registros"), ("actividad", "Actividad", "/actividad"), ("avanzado", "Avanzado", "/avanzado")];
+    let links = items.iter().filter(|(id, ..)| !(hide_native && *id == "avanzado")).map(|(id, label, path)| {
         let aria = if *id == current { r#" aria-current="page""# } else { "" };
         format!(r#"<a href="/apps/{name}{path}"{aria}>{label}</a>"#)
     }).collect::<String>();
@@ -75,7 +83,7 @@ fn tabs(name: &str, current: &str) -> String {
 pub(crate) fn app_header(cfg: &Config, app: &App, current: &str) -> String {
     let name = escape(&app.name);
     let url = escape(&cfg.app_url(&app.name, app.port));
-    format!(r#"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{}<a class="btn primary" href="{url}/_/" target="_blank" rel="noopener">Abrir datos ↗</a></div></div>{}"#, badge(app), tabs(&name, current))
+    format!(r#"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{}{}</div></div>{}"#, badge(app), open_data(&url, cfg.hide_native), tabs(&name, current, cfg.hide_native))
 }
 
 /// Mensaje que aparece tras una acción: los éxitos llegan como código en la URL, nunca como texto.
@@ -167,6 +175,29 @@ pub fn acceso(
     };
     let page = format!("{}{note}{body}", app_header(cfg, app, "acceso"));
     authenticated(cfg, email, csrf, &page)
+}
+
+/// Entradas que muestra la pestaña Actividad.
+pub const ACTIVITY_SHOWN: usize = 100;
+
+fn when(seconds: i64) -> String {
+    let (day, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    format!("{} {:02}:{:02}", date(Some(day * 86_400)), rest / 3600, rest % 3600 / 60)
+}
+
+pub fn actividad(cfg: &Config, app: &App, email: &str, csrf: &str, entries: &[crate::activity::Entry]) -> Html<String> {
+    let rows = entries.iter().map(|e| {
+        let result = if e.ok { r#"<span class="badge ok">Hecho</span>"# } else { r#"<span class="badge danger">Falló</span>"# };
+        format!(r#"<tr><td>{} UTC</td><td class="email" title="{admin}">{admin}</td><td>{}</td><td class="cell" title="{target}">{target}</td><td>{result}</td></tr>"#,
+            when(e.ts), escape(crate::activity::label(&e.action)), admin = escape(&e.admin), target = escape(&e.target))
+    }).collect::<String>();
+    let table = if rows.is_empty() {
+        r#"<p class="muted">Todavía no hay actividad registrada para esta app.</p>"#.to_string()
+    } else {
+        format!(r#"<div class="table-scroll"><table class="compact"><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Sobre</th><th>Resultado</th></tr></thead><tbody>{rows}</tbody></table></div>"#)
+    };
+    let body = format!(r#"{}<section class="card"><h2>Actividad</h2><p class="muted">Cambios hechos desde el panel y con la clave de gestión, los últimos {ACTIVITY_SHOWN}. No se guardan contenidos de registros, contraseñas ni claves.</p>{table}</section>"#, app_header(cfg, app, "actividad"));
+    authenticated(cfg, email, csrf, &body)
 }
 
 pub fn avanzado(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> {
@@ -287,7 +318,7 @@ mod tests {
 
     #[test]
     fn la_pestana_activa_se_marca() {
-        let html = tabs("demo", "acceso");
+        let html = tabs("demo", "acceso", false);
         assert_eq!(html.matches("aria-current").count(), 1);
         assert!(html.contains(r#"href="/apps/demo/acceso" aria-current="page""#));
     }
