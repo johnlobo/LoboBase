@@ -98,6 +98,7 @@ pub fn label(action: &str) -> &str {
         "acceso-add" => "Dar acceso a un usuario",
         "acceso-remove" => "Quitar acceso a un usuario",
         "acceso-group" => "Cambiar el grupo exigido",
+        "acceso-create-group" => "Crear un grupo",
         "acceso-redirects" => "Cambiar los retornos",
         "usuarios-invite" => "Invitar a un usuario",
         "usuarios-create" => "Crear un usuario con contraseña inicial",

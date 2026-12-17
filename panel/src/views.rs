@@ -96,6 +96,8 @@ pub fn flash(code: &str) -> Option<&'static str> {
         "invited" => "Invitación enviada: el usuario recibirá un correo para fijar su contraseña.",
         "enabled" => "Cuenta reactivada.",
         "disabled" => "Cuenta desactivada.",
+        "group-created" => "Grupo creado. Elígelo como grupo exigido o añádelo a quien deba entrar.",
+        "group-created-set" => "Grupo creado y fijado como grupo exigido de la app.",
         "created" => "Registro creado.",
         "saved" => "Registro guardado.",
         "deleted" => "Registro borrado.",
@@ -166,11 +168,16 @@ pub fn acceso(
                 }
             };
             let current = a.prefix.as_deref().unwrap_or_default();
+            let (restrict_checked, restrict_hint) = if a.prefix.is_none() {
+                (" checked", "Esta app no tiene grupo exigido: al marcarlo, solo entrarán sus miembros.")
+            } else {
+                ("", "Marcarlo sustituye el grupo exigido actual.")
+            };
             let known = a.groups.iter().map(|g| format!(r#"<option value="{}">"#, escape(&g.name))).collect::<String>();
             let base = cfg.app_url(&app.name, app.port);
             let own = [format!("{base}/"), format!("{base}/api/oauth2-redirect")];
             let extra = a.redirects.iter().filter(|u| !own.contains(u)).map(String::as_str).collect::<Vec<_>>().join("\n");
-            format!(r#"<section class="card" id="acceso"><h2>Quién puede entrar</h2>{who}</section><div class="detail-grid even"><div><section class="card"><h2>Grupo exigido</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="group"><label for="group">Prefijo de grupo</label><input id="group" name="group" list="known-groups" value="{}" maxlength="64" autocomplete="off"><datalist id="known-groups">{known}</datalist><p class="hint">Vacío quita la restricción: entraría cualquier usuario de Rauthy. Debe existir un grupo que empiece por este valor.</p><button class="primary">Guardar</button></form></section></div><div><section class="card"><h2>Retornos</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="redirects"><label for="redirects">Direcciones adicionales, una por línea</label><textarea id="redirects" name="redirects" rows="5" spellcheck="false">{}</textarea><p class="hint">Guardar <strong>sustituye</strong> esta lista. Siempre se conservan <code>{}</code> y <code>{}</code>. Solo HTTPS o http://localhost, sin comodines.</p><button class="primary">Guardar</button></form></section></div></div>"#, escape(current), escape(&extra), escape(&own[0]), escape(&own[1]))
+            format!(r#"<section class="card" id="acceso"><h2>Quién puede entrar</h2>{who}</section><div class="detail-grid even"><div><section class="card"><h2>Grupo exigido</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="group"><label for="group">Prefijo de grupo</label><input id="group" name="group" list="known-groups" value="{}" maxlength="64" autocomplete="off"><datalist id="known-groups">{known}</datalist><p class="hint">Vacío quita la restricción: entraría cualquier usuario de Rauthy. Debe existir un grupo que empiece por este valor.</p><button class="primary">Guardar</button></form></section><section class="card"><h2>Crear grupo</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="create-group"><label for="new-group">Nombre del grupo</label><input id="new-group" name="group" value="{name}-users" maxlength="64" autocomplete="off" required><label class="check"><input type="checkbox" name="restrict" value="1"{restrict_checked}> Exigirlo en esta app</label><p class="hint">Se crea vacío. Letras minúsculas, números y - _ / , : *. {restrict_hint}</p><button>Crear grupo</button></form></section></div><div><section class="card"><h2>Retornos</h2><form method="post" action="/apps/{name}/acceso">{csrf_field}<input name="action" type="hidden" value="redirects"><label for="redirects">Direcciones adicionales, una por línea</label><textarea id="redirects" name="redirects" rows="5" spellcheck="false">{}</textarea><p class="hint">Guardar <strong>sustituye</strong> esta lista. Siempre se conservan <code>{}</code> y <code>{}</code>. Solo HTTPS o http://localhost, sin comodines.</p><button class="primary">Guardar</button></form></section></div></div>"#, escape(current), escape(&extra), escape(&own[0]), escape(&own[1]))
         }
     };
     let page = format!("{}{note}{body}", app_header(cfg, app, "acceso"));

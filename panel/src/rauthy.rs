@@ -279,6 +279,17 @@ pub async fn create_with_password(cfg: &Config, email: &str, groups: &[String]) 
     Ok((User { name: format!("{given} {family}"), ..user }, password))
 }
 
+/// Nombre de un grupo nuevo: lo mismo que acepta Rauthy (`^[a-z0-9-_/,:*]{2,64}$`).
+pub fn valid_new_group(name: &str) -> bool {
+    (2..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_/,:*".contains(&b))
+}
+
+/// Crea un grupo vacío. Necesita el derecho `Groups: create` en la clave del panel.
+pub async fn create_group(cfg: &Config, name: &str) -> Result<Group, String> {
+    let created = rauthy(cfg, Method::POST, "/groups", Some(json!({"group": name}))).await?;
+    Ok(Group { id: text(&created, "id"), name: text(&created, "name") })
+}
+
 pub async fn set_enabled(cfg: &Config, id: &str, enabled: bool) -> Result<(), String> {
     rauthy(
         cfg,
@@ -312,6 +323,14 @@ mod tests {
             assert!(p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
             assert!(!p.contains(['0', 'O', '1', 'l', 'I']), "sin caracteres ambiguos: {p}");
             assert!(seen.insert(p));
+        }
+    }
+
+    #[test]
+    fn nombres_de_grupo_nuevo() {
+        assert!(valid_new_group("miapp-users") && valid_new_group("a/b:c*") && valid_new_group("ab"));
+        for bad in ["", "a", "Mal", "con espacio", "tilde-ñ", "punto.punto", &"x".repeat(65)] {
+            assert!(!valid_new_group(bad), "{bad}");
         }
     }
 
