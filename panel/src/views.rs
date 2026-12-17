@@ -10,7 +10,7 @@ fn layout(sidebar: &str, account: &str, body: &str) -> Html<String> {
     Html(format!(r##"<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LoboBase</title><link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png"><link rel="shortcut icon" href="/favicon.ico"><style>{STYLE}</style></head><body><a class="skip" href="#contenido">Saltar al contenido</a><div class="shell"><aside><a class="brand" href="/"><img src="/assets/lobobase-192.png" width="40" height="40" alt="">LoboBase</a><p class="eyebrow">Workspace</p><nav aria-label="Administración"><a class="selected" href="/">Aplicaciones</a>{sidebar}</nav><p class="aside-foot">LoboBase<br><span class="muted">Administración de la suite</span></p></aside><div class="workspace"><header><a href="/">Workspace / Aplicaciones</a>{account}</header><main id="contenido">{body}</main></div></div><script>{SCRIPT}</script></body></html>"##))
 }
 
-fn authenticated(cfg: &Config, email: &str, csrf: &str, body: &str) -> Html<String> {
+pub(crate) fn authenticated(cfg: &Config, email: &str, csrf: &str, body: &str) -> Html<String> {
     let admin = format!("{}/admin", escape(&cfg.rauthy_public));
     let sidebar = format!(r#"<a href="{admin}/users" target="_blank" rel="noopener">Usuarios ↗</a><a href="{admin}/groups" target="_blank" rel="noopener">Grupos ↗</a><a href="{admin}/clients" target="_blank" rel="noopener">Clientes OIDC ↗</a>"#);
     let account = format!(r#"<div class="account"><span>{}</span><form method="post" action="/logout"><input name="csrf" type="hidden" value="{}"><button>Salir</button></form></div>"#, escape(email), escape(csrf));
@@ -64,7 +64,7 @@ pub fn detail(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> 
 }
 
 fn tabs(name: &str, current: &str) -> String {
-    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("colecciones", "Colecciones", "/colecciones"), ("avanzado", "Avanzado", "/avanzado")];
+    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("colecciones", "Colecciones", "/colecciones"), ("registros", "Registros", "/registros"), ("avanzado", "Avanzado", "/avanzado")];
     let links = items.iter().map(|(id, label, path)| {
         let aria = if *id == current { r#" aria-current="page""# } else { "" };
         format!(r#"<a href="/apps/{name}{path}"{aria}>{label}</a>"#)
@@ -72,7 +72,7 @@ fn tabs(name: &str, current: &str) -> String {
     format!(r#"<nav class="tabs" aria-label="Secciones de la aplicación">{links}</nav>"#)
 }
 
-fn app_header(cfg: &Config, app: &App, current: &str) -> String {
+pub(crate) fn app_header(cfg: &Config, app: &App, current: &str) -> String {
     let name = escape(&app.name);
     let url = escape(&cfg.app_url(&app.name, app.port));
     format!(r#"<a class="back" href="/">‹ Volver a aplicaciones</a><div class="heading"><div><h1>{name}</h1><p class="muted">PocketBase · Aplicación</p></div><div class="actions">{}<a class="btn primary" href="{url}/_/" target="_blank" rel="noopener">Abrir datos ↗</a></div></div>{}"#, badge(app), tabs(&name, current))
@@ -88,6 +88,9 @@ pub fn flash(code: &str) -> Option<&'static str> {
         "invited" => "Invitación enviada: el usuario recibirá un correo para fijar su contraseña.",
         "enabled" => "Cuenta reactivada.",
         "disabled" => "Cuenta desactivada.",
+        "created" => "Registro creado.",
+        "saved" => "Registro guardado.",
+        "deleted" => "Registro borrado.",
         "schema" => "Esquema aplicado.",
         "schema-warn" => "Esquema aplicado. Hay reglas públicas: revísalas en la tabla.",
         _ => return None,
@@ -298,7 +301,7 @@ mod tests {
 }
 
 /// Mensaje tras una acción: verde si fue bien, rojo si falló. El texto se escapa aquí.
-fn notice_html(notice: Option<(bool, String)>) -> String {
+pub(crate) fn notice_html(notice: Option<(bool, String)>) -> String {
     notice.map(|(error, text)| {
         let (class, role) = if error { ("notice danger", "alert") } else { ("notice ok", "status") };
         format!(r#"<p class="{class}" role="{role}">{}</p>"#, escape(&text))

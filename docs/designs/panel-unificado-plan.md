@@ -210,6 +210,22 @@ Fuera de alcance: editor por formulario (el JSON cubre el uso con IA descrito en
 
 ### Fase 5. Registros
 
+Estado (2026-12-17): hecho en `feat/panel-unificado`, sin desplegar.
+
+Decisión tomada al implementarla (la «decisión abierta» 4 del plan): **ver, crear, editar y borrar**, no solo lectura. Se revisa si algún día hay administradores con alcance limitado.
+
+- Pestaña Registros: selector de colecciones, tabla paginada (25 por página, más reciente primero si la colección tiene `created`), búsqueda simple sobre los campos de texto (`id` incluido), formulario de alta y edición generado desde los campos, y confirmación de borrado.
+- Solo las colecciones `base` se editan; `view` y `auth` son de solo lectura, y las de sistema y `users` no se muestran (404).
+- El formulario solo envía campos editables del esquema (`text`, `email`, `url`, `editor`, `number`, `bool`, `date`, `select`, `relation`, `json`, `geoPoint`). No se puede fijar `id`, ni campos del sistema, ocultos, de contraseña ni de archivo, aunque se manipule la petición.
+- Edición simultánea: si la colección tiene `updated`, el formulario lleva la fecha vista y se rechaza guardar si cambió (no se pisan cambios). Sin `updated`, gana la última escritura.
+- Los rechazos de PocketBase (campo obligatorio, valor no válido) salen en rojo con el nombre del campo y se conserva lo escrito. No cierran la sesión de PocketBase.
+- Cada alta, edición y borrado queda en el log del panel (`accion=registro-…`, colección, id y administrador; sin contenidos).
+- Aviso fijo: el panel actúa como superusuario y las reglas de acceso de la colección no se aplican.
+
+Pruebas hechas: 15 tests de la lógica de formularios, filtros y valores, y 5 de las pantallas; en el ensayo con navegador, 30 comprobaciones: crear, error de validación, XSS en tabla, paginación de 28 registros, búsqueda con comillas y barras, editar, edición simultánea desde dos pestañas, borrar, vista de solo lectura, POST sin CSRF y desde otro origen, alta con `id` y `created` falsificados, colección inexistente, id con barras y `users`.
+
+Fuera de alcance: subir y descargar archivos, editar campos `file` y `password`, orden por columnas, filtros por campo, y borrado o edición en bloque. Los booleanos se muestran como `true`/`false`.
+
 - Tabla, formulario, edición y borrado, con límites y registro de actividad.
 - Pruebas: campos de relación, de fichero y JSON, concurrencia (dos ediciones del mismo registro),
   registros de gran tamaño, reglas de colección que el panel no debe saltarse sin avisar.

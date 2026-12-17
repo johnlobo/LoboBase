@@ -5,6 +5,8 @@ mod branding;
 mod keys;
 mod pb;
 mod rauthy;
+mod recordviews;
+mod records;
 mod schema;
 mod create;
 mod delete;
@@ -93,6 +95,11 @@ async fn main() {
         .route("/apps/{name}/acceso", get(app_access).post(change_access))
         .route("/apps/{name}/usuarios", get(app_users).post(change_users))
         .route("/apps/{name}/colecciones", get(app_collections).post(change_collections))
+        .route("/apps/{name}/registros", get(records::index))
+        .route("/apps/{name}/registros/{col}", get(records::list).post(records::create))
+        .route("/apps/{name}/registros/{col}/nuevo", get(records::new_form))
+        .route("/apps/{name}/registros/{col}/{id}", get(records::edit_form).post(records::update))
+        .route("/apps/{name}/registros/{col}/{id}/borrar", get(records::confirm_delete).post(records::delete))
         .route("/apps/{name}/avanzado", get(app_advanced))
         .nest("/api/v1", api::secured(cfg.clone()))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
@@ -170,7 +177,7 @@ async fn app_detail(
 }
 
 /// Busca la app o devuelve la respuesta de error que corresponda.
-async fn find_app(cfg: &Config, name: &str) -> Result<docker::App, Response> {
+pub(crate) async fn find_app(cfg: &Config, name: &str) -> Result<docker::App, Response> {
     if !create::valid_name(name) {
         return Err(StatusCode::NOT_FOUND.into_response());
     }
@@ -660,7 +667,7 @@ async fn delete_app(
     }
 }
 
-fn same_origin(headers: &HeaderMap) -> bool {
+pub(crate) fn same_origin(headers: &HeaderMap) -> bool {
     let get = |h| headers.get(h).and_then(|v| v.to_str().ok());
     match (get(header::ORIGIN), get(header::HOST)) {
         (Some(origin), Some(host)) => origin.split("://").nth(1) == Some(host),
@@ -779,7 +786,7 @@ async fn manage_key(
 }
 
 /// Rechaza formularios antiguos sin dejar al navegador mostrar un 403 vacío.
-fn key_form_error(session_csrf: Option<&str>, form_csrf: &str, same_origin: bool) -> Result<(), &'static str> {
+pub(crate) fn key_form_error(session_csrf: Option<&str>, form_csrf: &str, same_origin: bool) -> Result<(), &'static str> {
     match session_csrf {
         None => Err("<p>Tu sesión ha caducado o el panel se ha reiniciado. <a href=/login>Vuelve a entrar</a> y genera la clave de nuevo.</p>"),
         Some(csrf) if csrf != form_csrf => Err("<p>Este formulario pertenece a una sesión anterior. <a href=/>Recarga el panel</a> y vuelve a intentarlo.</p>"),
