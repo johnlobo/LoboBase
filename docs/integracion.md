@@ -153,7 +153,8 @@ En *Clients*:
   añade tu dirección a los orígenes permitidos (*allowed origins*).
 - Flujo `authorization_code` con **PKCE S256** en ambos casos.
 - Direcciones de retorno exactas y, si cierras sesión en Rauthy, también la de *post logout*.
-- Restricción de grupo, si no debe entrar cualquiera.
+- Restricción de grupo, si no debe entrar cualquiera. El panel lo hace en la pestaña **Acceso** de la
+  app; las direcciones de retorno también se cambian ahí.
 
 ### Datos que recibes
 

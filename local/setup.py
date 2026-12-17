@@ -6,7 +6,7 @@ if (here / ".env").exists():
     sys.exit(".env ya existe")
 
 key = {"name": "panel", "access": [
-    {"group": "Users", "access_rights": ["read"]},
+    {"group": "Users", "access_rights": ["read", "create", "update"]},
     {"group": "Clients", "access_rights": ["read", "create", "update", "delete"]},
     {"group": "Secrets", "access_rights": ["update"]},
     {"group": "Groups", "access_rights": ["read", "create", "delete"]},

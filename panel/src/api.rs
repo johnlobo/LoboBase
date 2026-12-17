@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub struct Error(StatusCode, &'static str);
+pub struct Error(pub StatusCode, pub &'static str);
 impl Error {
     pub fn upstream() -> Self {
         Self(
@@ -239,35 +239,14 @@ async fn apply(
         let result = pb::with_session(&cfg, &app, |session| {
             let cfg = &cfg;
             async move {
-                let current = pb::collections(&cfg, &session).await?;
-                let warnings = schema::validate(&input, &current)
-                    .map_err(|message| Error(StatusCode::BAD_REQUEST, message))?;
-                let collections = schema::pending_imports(&input, &current);
-                if collections.is_empty() {
-                    return Ok(json!({"ok": true, "warnings": warnings}));
+                match pb::import_schema(cfg, &session, &input).await? {
+                    Ok(warnings) => Ok(json!({"ok": true, "warnings": warnings})),
+                    Err(message) => Err(Error(StatusCode::BAD_REQUEST, message)),
                 }
-                let response = cfg
-                    .http
-                    .put(format!("{}/collections/import", session.api))
-                    .header("Authorization", &session.token)
-                    .json(&json!({"collections": collections, "deleteMissing": false}))
-                    .send()
-                    .await
-                    .map_err(|_| Error::upstream())?;
-                if response.status() == StatusCode::BAD_REQUEST {
-                    return Err(Error(
-                        StatusCode::BAD_REQUEST,
-                        "PocketBase ha rechazado el esquema; revisa campos, reglas e índices",
-                    ));
-                }
-                if !response.status().is_success() {
-                    return Err(Error::upstream());
-                }
-                Ok(json!({"ok": true, "warnings": warnings}))
             }
         })
         .await;
-        audit(&app, "schema", result.is_ok());
+        audit(&cfg, &app, "schema", result.is_ok());
         result.map(Json)
     })
     .await
@@ -329,36 +308,34 @@ async fn redirects(
     input: Input,
 ) -> Result<Json<Value>, Error> {
     let value: Redirects = serde_json::from_value(body(input)?).map_err(|_| Error::bad())?;
-    let mut uris = validate_redirects(&value.redirect_uris)
+    let uris = validate_redirects(&value.redirect_uris)
         .map_err(|message| Error(StatusCode::BAD_REQUEST, message))?;
     change(cfg, headers, "redirect-uris", move |cfg, app, client| {
-        let base = cfg.app_url(&app.name, app.port);
-        for own in [format!("{base}/"), format!("{base}/api/oauth2-redirect")] {
-            if !uris.contains(&own) {
-                uris.push(own);
-            }
-        }
-        // Conserva también los orígenes previamente configurados a mano.
-        let mut origins = client["allowed_origins"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        for uri in &uris {
-            let origin = Value::String(
-                reqwest::Url::parse(uri)
-                    .map_err(|_| Error::upstream())?
-                    .origin()
-                    .ascii_serialization(),
-            );
-            if !origins.contains(&origin) {
-                origins.push(origin);
-            }
-        }
-        client["redirect_uris"] = json!(uris);
-        client["allowed_origins"] = json!(origins);
-        Ok(())
+        set_redirects(&cfg.app_url(&app.name, app.port), client, uris).map_err(|_| Error::upstream())
     })
     .await
+}
+
+/// Sustituye los retornos propios del proyecto y conserva los de la app y sus orígenes previos.
+pub fn set_redirects(base: &str, client: &mut Value, mut uris: Vec<String>) -> Result<(), &'static str> {
+    for own in [format!("{base}/"), format!("{base}/api/oauth2-redirect")] {
+        if !uris.contains(&own) {
+            uris.push(own);
+        }
+    }
+    // Conserva también los orígenes previamente configurados a mano.
+    let mut origins = client["allowed_origins"].as_array().cloned().unwrap_or_default();
+    for uri in &uris {
+        let origin = Value::String(
+            reqwest::Url::parse(uri).map_err(|_| "Dirección no válida")?.origin().ascii_serialization(),
+        );
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    client["redirect_uris"] = json!(uris);
+    client["allowed_origins"] = json!(origins);
+    Ok(())
 }
 
 async fn group(
@@ -396,19 +373,15 @@ where
             Ok(Json(public_app(&cfg, &app, &value)))
         }
         .await;
-        audit(&app, action, result.is_ok());
+        audit(&cfg, &app, action, result.is_ok());
         result
     })
     .await
     .map_err(|_| Error::upstream())?
 }
 
-fn audit(app: &App, action: &str, ok: bool) {
-    eprintln!(
-        "gestion app={} accion={action} resultado={}",
-        app.name,
-        if ok { "ok" } else { "error" }
-    );
+fn audit(cfg: &Config, app: &App, action: &str, ok: bool) {
+    cfg.activity.record(crate::activity::API_ACTOR, &app.name, action, "", ok);
 }
 
 pub fn secured(cfg: Arc<Config>) -> Router<Arc<Config>> {

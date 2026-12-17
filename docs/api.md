@@ -85,7 +85,7 @@ solo incluye estructura y reglas, sin configuración OAuth ni secretos de tokens
 
 Cada lectura o aplicación de esquema crea un superusuario temporal propio, aleatorio y distinto de
 `PB_ADMIN_EMAIL`. Se elimina al terminar, incluso si falla la autenticación o la importación.
-La operación continúa si se desconecta el cliente. Si Docker impide limpiar, responde con error y
+Las pestañas del panel (no esta API) usan otra sesión de PocketBase que se reutiliza entre peticiones y se cierra a los 45 segundos sin uso; la API de gestión sigue borrando la suya al terminar. La operación continúa si se desconecta el cliente. Si Docker impide limpiar, responde con error y
 queda un diario pendiente; se reintenta al arrancar y antes del siguiente acceso al esquema.
 La contraseña temporal nunca se persiste. Un fallo de Docker o la parada abrupta del proceso puede
 retrasar la limpieza hasta que vuelva a estar disponible.

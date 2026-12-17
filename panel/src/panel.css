@@ -2,3 +2,44 @@
 .workspace,.detail-grid>div{min-width:0}@media(max-width:700px){.heading{flex-wrap:wrap}.heading .actions{width:100%}.endpoint code{min-width:0}}
 
 .brand img{display:block;width:40px;height:40px;flex-shrink:0;border-radius:10px}
+
+.tabs a[aria-current=page]{color:var(--accent);font-weight:600;border-bottom:2px solid var(--accent);margin-bottom:-15px;padding-bottom:13px}
+form.inline{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+form.inline label{font-size:13px;color:var(--muted)}
+select,input[list],textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:white;max-width:100%}
+textarea{width:100%;font-family:ui-monospace,monospace;font-size:13px}
+td form{margin:0}td button{padding:4px 10px}
+.notice{margin:0 0 18px;border:1px solid var(--line)}
+.notice.ok{background:#e8f6ee;color:#14532d;border-color:#b7e2c8}
+.notice.danger{background:#fdecef;color:#8f1d33;border-color:#efcbd1}
+.state-ok{color:#14532d}.state-off{color:var(--danger)}.state-wait{color:#8a5a00}
+label.check{display:flex;gap:8px;align-items:center;margin:10px 0}
+input[type=email]{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+table.compact th,table.compact td{white-space:nowrap;padding:10px 14px}
+label.check{white-space:nowrap}
+label.check input{width:auto;flex:none;margin:0}
+form.inline input,form.inline select{width:auto;flex:0 1 auto;margin:0}
+form.inline input[type=email]{flex:1 1 280px;min-width:0}
+form.inline select{min-width:200px}
+form.inline label{margin:0}
+td.email{max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.detail-grid.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:700px){.detail-grid.even{grid-template-columns:1fr}}
+.card form>.hint+button,.card form>textarea+button,.card form>input+button{margin-top:16px;margin-left:0}
+.card form.inline>button{margin-top:0}
+.card form>.hint{margin-bottom:0}
+.card td form>input+button,.card td form>button{margin-top:0}
+table.compact th,table.compact td{padding:10px}td.email{max-width:280px}
+ul.plan{margin:8px 0 16px;padding-left:20px}ul.plan ul{margin:4px 0 10px;padding-left:20px}ul.plan li{margin:4px 0}
+#schema{min-height:320px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.pills a{border:1px solid var(--line);background:white;border-radius:999px;padding:4px 14px;font-size:14px;text-decoration:none;color:#263247}
+.pills a[aria-current=page]{background:var(--accent);border-color:var(--accent);color:white}
+.pager{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+td.cell{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+form.search{margin:0 0 14px}form.search input{flex:0 1 280px}
+form.record .field{margin:0 0 18px}form.record label{display:block;margin-bottom:4px}
+form.record input:not([type=checkbox]),form.record select,form.record textarea{width:100%;max-width:640px;margin:0}
+form.record textarea{font-family:ui-monospace,monospace;font-size:13px}
+dl.info{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:12px 0}dl.info dt{color:var(--muted)}dl.info dd{margin:0;overflow-wrap:anywhere}
+button.danger{background:var(--danger);border-color:var(--danger);color:white}

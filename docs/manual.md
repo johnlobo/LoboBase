@@ -25,10 +25,40 @@ Entra con tu usuario de Rauthy. Exige **segundo factor** (passkey) y solo admite
 - Ver las apps en una tabla y si están en marcha o paradas. Buscar por nombre, filtrar por
   estado, ordenar y recorrer el listado por páginas (15 apps por página).
 - **Crear** una app.
-- Abrir **Administrar** o pulsar el nombre de una app para ver su detalle: **Datos**
-  (administrador de PocketBase), **Probar login**, **Borrar**, conexión de tu web y
-  generación o revocación de la **clave de gestión**.
-- Ir a **Usuarios**, **Grupos** y **Clientes** en Rauthy.
+- Abrir **Administrar** o pulsar el nombre de una app para ver su detalle, que tiene pestañas:
+  **Conexión** (dirección, ejemplo de código y **clave de gestión**), **Acceso**, **Usuarios**,
+  **Colecciones**, **Registros**, **Actividad** y **Avanzado**. Se explican abajo.
+- Ir a **Usuarios**, **Grupos** y **Clientes** en Rauthy (enlaces del lateral).
+
+**Un solo sitio para cada app.** Todo lo habitual se hace en las pestañas, con la misma cuenta del
+panel, sin entrar en Rauthy ni en PocketBase:
+
+| Pestaña | Qué hace |
+|---|---|
+| Acceso | Elegir el grupo que da acceso a la app, ver y cambiar quién lo tiene y las direcciones de retorno |
+| Usuarios | Invitar a alguien (recibe un correo para poner su contraseña), desactivar o reactivar cuentas y ver las cuentas de la app sin acceso |
+| Colecciones | Ver el esquema, **ver el plan de cambios** antes de aplicarlo y aplicarlo. Nunca borra colecciones ni campos |
+| Registros | Ver, buscar, crear, editar y borrar registros de las colecciones `base`. Las vistas se ven pero no se editan |
+| Actividad | Quién hizo qué en esa app: acceso, usuarios, esquema, registros y claves |
+| Avanzado | Enlaces a PocketBase y Rauthy, para depurar |
+
+Dos avisos:
+
+- En **Registros** el panel actúa como superusuario de la app: las reglas de acceso de la colección
+  **no se aplican** a lo que ves o cambias. Cada alta, edición y borrado queda en Actividad.
+- Los cambios de esquema desde el panel solo añaden y modifican. Para borrar una colección o un
+  campo usa PocketBase desde **Avanzado**.
+
+**Actividad.** Se guarda en `actividad.jsonl` del volumen del panel (rotado al llegar a 1 MiB, se
+conservan dos ficheros), y también sale por `docker compose logs panel`. Anota fecha, administrador,
+acción y sobre qué, sin contenidos de registros, contraseñas ni claves. Los cambios hechos con la
+clave de gestión figuran como «clave de gestión».
+
+**Ocultar las interfaces nativas.** Cuando las pestañas te basten, pon `PANEL_HIDE_NATIVE=1` en `.env`
+y ejecuta `docker compose up -d panel`. Se ocultan los enlaces a PocketBase y a Rauthy y la pestaña
+Avanzado. No es una medida de seguridad: las direcciones siguen existiendo en internet. Si lo
+activas y necesitas Rauthy (por ejemplo, para ampliar los derechos de la clave del panel), entra
+directamente en `https://auth.DOMINIO/auth/v1/admin`.
 
 Sin JavaScript, el listado muestra todas las apps y los formularios siguen funcionando.
 
@@ -36,16 +66,20 @@ La sesión del panel se pierde al reiniciarlo; basta con volver a entrar.
 
 ## Usuarios y grupos
 
-Los usuarios son comunes a todas las apps y se gestionan en Rauthy. No hay registro público.
+Los usuarios son comunes a todas las apps y viven en Rauthy; el panel los gestiona por ti desde la
+pestaña **Usuarios** de cada app. No hay registro público.
 
-**Dar de alta.** *Users → nuevo usuario*, con su correo y nombre. Recibe un mensaje para poner su
-contraseña (necesita SMTP).
+**Dar de alta.** En la pestaña **Usuarios** de la app, escribe su correo e invítale (con acceso a esa
+app si lo marcas). Recibe un mensaje para poner su contraseña (necesita SMTP). También se puede
+hacer en Rauthy: *Users → nuevo usuario*.
 
-**Grupos.** Sirven para limitar quién entra en cada app:
+**Grupos.** Sirven para limitar quién entra en cada app. En la pestaña **Acceso**:
 
-1. *Groups:* crea el grupo, por ejemplo `miapp-users`.
-2. *Users:* añádelo a cada persona.
-3. *Clients → `app-miapp`:* ponlo como restricción de grupo (*restrict group prefix*).
+1. Elige el grupo que se exige (por ejemplo `miapp-users`; el grupo se crea en Rauthy, *Groups*).
+2. Añade a cada persona al grupo desde la propia pestaña.
+
+Equivale a poner el grupo como restricción del cliente `app-miapp` (*restrict group prefix*) y
+añadirlo a cada usuario en Rauthy, que sigue siendo posible.
 
 Sin restricción, **cualquier usuario puede entrar en cualquier app**. La restricción es por
 prefijo: también entra quien tenga un grupo que empiece igual.

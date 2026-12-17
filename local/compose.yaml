@@ -36,6 +36,7 @@ services:
       APP_FIRST_PORT: "8100"
       PANEL_PUBLIC_URL: http://localhost:8095
       PANEL_ADMINS: admin@example.test
+      PANEL_HIDE_NATIVE: ${PANEL_HIDE_NATIVE:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - panel-data:/data
