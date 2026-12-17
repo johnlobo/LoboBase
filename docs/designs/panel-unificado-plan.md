@@ -192,6 +192,19 @@ Prerrequisito de Colecciones y Registros.
 
 ### Fase 4. Colecciones
 
+Estado (2026-12-16): hecho en `feat/panel-unificado`, sin desplegar.
+
+- Pestaña Colecciones: tabla con las colecciones propias de la app (sin las de sistema ni `users`) y sus cinco reglas de acceso, con `pública` (`""`) en rojo, y un editor del esquema en JSON.
+- **Ver plan** no aplica nada: calcula colecciones nuevas, campos nuevos o modificados y cambios de reglas (de `bloqueada`, `pública` o filtro a otro). **Aplicar** valida y importa con `deleteMissing=false`: no se borra ninguna colección ni campo.
+- Reutiliza `schema::validate` y `schema::pending_imports`. La importación se extrajo a `pb::import_schema`, compartida con la API de gestión, que mantiene sus mensajes y su comportamiento.
+- Un esquema rechazado (JSON roto, nombre `users`, etc.) es un error del usuario y no cierra la sesión de PocketBase; solo se cierra ante fallos del servicio.
+- Si la app no tiene colecciones, el editor ofrece una de ejemplo (`notas`, con todas las reglas bloqueadas).
+- Aviso verde tras aplicar; si quedan reglas públicas, el aviso lo recuerda.
+
+Pruebas hechas: 9 tests del plan y de la vista (escapado de nombres y filtros incluido); en el ensayo con navegador, 15 comprobaciones: ver el plan no aplica nada, aplicar, modificar con campo nuevo y regla `pública → bloqueada`, JSON roto, esquema no permitido, y «Sin cambios».
+
+Fuera de alcance: editor por formulario (el JSON cubre el uso con IA descrito en `datos-con-ia.md`), borrar colecciones o campos desde el panel, y mostrar el plan de vistas (`view`) con su consulta.
+
 - Listado, editor JSON con plan previo y avisos de reglas abiertas.
 - Pruebas: los casos de `docs/api.md` ya cubiertos por `schema.rs`, más la vista previa del plan.
 

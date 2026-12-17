@@ -30,3 +30,5 @@ td.email{max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .card form>.hint{margin-bottom:0}
 .card td form>input+button,.card td form>button{margin-top:0}
 table.compact th,table.compact td{padding:10px}td.email{max-width:280px}
+ul.plan{margin:8px 0 16px;padding-left:20px}ul.plan ul{margin:4px 0 10px;padding-left:20px}ul.plan li{margin:4px 0}
+#schema{min-height:320px}

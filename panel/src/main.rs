@@ -92,6 +92,7 @@ async fn main() {
         .route("/apps/{name}/key", post(manage_key))
         .route("/apps/{name}/acceso", get(app_access).post(change_access))
         .route("/apps/{name}/usuarios", get(app_users).post(change_users))
+        .route("/apps/{name}/colecciones", get(app_collections).post(change_collections))
         .route("/apps/{name}/avanzado", get(app_advanced))
         .nest("/api/v1", api::secured(cfg.clone()))
         .route("/apps/{name}/delete", get(confirm_delete).post(delete_app))
@@ -319,6 +320,168 @@ async fn change_users(
     }
 }
 
+const SAMPLE_SCHEMA: &str = r#"[
+  {
+    "id": "pbc_notas",
+    "name": "notas",
+    "type": "base",
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "fields": [
+      {"id": "f_texto", "name": "texto", "type": "text"}
+    ]
+  }
+]"#;
+
+/// Colecciones propias de la app (sin las de sistema ni `users`), tal como las exporta la API de gestión.
+async fn read_collections(cfg: &Config, app: &docker::App) -> Result<Vec<serde_json::Value>, String> {
+    let value = pb::pooled(cfg, app, |session| async move {
+        let all = pb::collections(cfg, &session).await?;
+        Ok(serde_json::Value::Array(all.into_iter().filter(|c| !schema::protected(c)).map(schema::exportable).collect()))
+    })
+    .await
+    .map_err(|_| "No se pudo leer la app. Comprueba que está en marcha.".to_string())?;
+    Ok(value.as_array().cloned().unwrap_or_default())
+}
+
+fn schema_text(list: &[serde_json::Value]) -> String {
+    if list.is_empty() {
+        SAMPLE_SCHEMA.to_string()
+    } else {
+        serde_json::to_string_pretty(list).unwrap_or_default()
+    }
+}
+
+async fn app_collections(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Query(query): Query<AccessQuery>,
+) -> Response {
+    let Some(session) = auth::session(&cfg, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    let app = match find_app(&cfg, &name).await {
+        Ok(app) => app,
+        Err(response) => return response,
+    };
+    let data = read_collections(&cfg, &app).await;
+    let state = views::SchemaState { text: data.as_ref().map(|l| schema_text(l)).unwrap_or_default(), plan: None, warnings: vec![] };
+    let notice = query.ok.as_deref().and_then(views::flash).map(|m| (false, m.to_string()));
+    ([(header::CACHE_CONTROL, "no-store")], views::colecciones(&cfg, &app, &session.email, &session.csrf, &data, &state, notice)).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct SchemaForm {
+    csrf: String,
+    action: String,
+    schema: String,
+}
+
+/// Ver el plan o aplicar el esquema. Las peticiones al servicio no pasan con el candado de gestión
+/// tomado: `pb::pooled` lo toma.
+async fn change_collections(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Form(form): Form<SchemaForm>,
+) -> Response {
+    let session = auth::session(&cfg, &headers);
+    if let Err(message) = key_form_error(session.as_ref().map(|s| s.csrf.as_str()), &form.csrf, same_origin(&headers)) {
+        return (StatusCode::FORBIDDEN, [(header::CACHE_CONTROL, "no-store")], page(message)).into_response();
+    }
+    let session = session.expect("key_form_error exige sesión");
+    let app = match find_app(&cfg, &name).await {
+        Ok(app) => app,
+        Err(response) => return response,
+    };
+    let outcome = apply_schema(&cfg, &app, &form).await;
+    eprintln!(
+        "gestion app={} accion=colecciones-{} admin={} resultado={}",
+        app.name, form.action.chars().take(12).collect::<String>(), session.email,
+        if matches!(outcome, Ok(SchemaOutcome::Applied(_)) | Ok(SchemaOutcome::Plan(..))) { "ok" } else { "error" }
+    );
+    match outcome {
+        Ok(SchemaOutcome::Applied(warnings)) => {
+            let code = if warnings.is_empty() { "schema" } else { "schema-warn" };
+            Redirect::to(&format!("/apps/{}/colecciones?ok={code}", app.name)).into_response()
+        }
+        Ok(SchemaOutcome::Plan(plan, warnings)) => {
+            render_collections(&cfg, &app, &session, &form.schema, StatusCode::OK, Some(plan), warnings, None).await
+        }
+        Err((status, message)) => {
+            render_collections(&cfg, &app, &session, &form.schema, status, None, vec![], Some((true, message))).await
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn render_collections(
+    cfg: &Config, app: &docker::App, session: &auth::Session, text: &str, status: StatusCode,
+    plan: Option<schema::Plan>, warnings: Vec<String>, notice: Option<(bool, String)>,
+) -> Response {
+    let data = read_collections(cfg, app).await;
+    let state = views::SchemaState { text: text.to_string(), plan, warnings };
+    (status, [(header::CACHE_CONTROL, "no-store")], views::colecciones(cfg, app, &session.email, &session.csrf, &data, &state, notice)).into_response()
+}
+
+enum SchemaOutcome {
+    Plan(schema::Plan, Vec<String>),
+    Applied(Vec<String>),
+}
+
+async fn apply_schema(cfg: &Config, app: &docker::App, form: &SchemaForm) -> Result<SchemaOutcome, Failure> {
+    if form.schema.len() > 1_000_000 {
+        return Err(bad("El esquema es demasiado grande (máximo 1 MB)."));
+    }
+    let input: serde_json::Value = serde_json::from_str(&form.schema)
+        .map_err(|e| bad(&format!("JSON no válido (línea {}, columna {}).", e.line(), e.column())))?;
+    match form.action.as_str() {
+        "plan" => {
+            let value = pb::pooled(cfg, app, |session| {
+                let input = &input;
+                async move {
+                    let current = pb::collections(cfg, &session).await?;
+                    Ok(match schema::validate(input, &current) {
+                        Ok(warnings) => serde_json::json!({"plan": schema::plan(input, &current), "warnings": warnings}),
+                        // Un esquema rechazado es un error del usuario, no del servicio: no se cierra la sesión.
+                        Err(message) => serde_json::json!({"invalid": message}),
+                    })
+                }
+            })
+            .await
+            .map_err(unavailable)?;
+            if let Some(message) = value["invalid"].as_str() {
+                return Err(bad(message));
+            }
+            let plan = serde_json::from_value(value["plan"].clone()).map_err(unavailable)?;
+            let warnings = serde_json::from_value(value["warnings"].clone()).map_err(unavailable)?;
+            Ok(SchemaOutcome::Plan(plan, warnings))
+        }
+        "apply" => {
+            let value = pb::pooled(cfg, app, |session| {
+                let input = &input;
+                async move {
+                    Ok(match pb::import_schema(cfg, &session, input).await? {
+                        Ok(warnings) => serde_json::json!({"warnings": warnings}),
+                        Err(message) => serde_json::json!({"invalid": message}),
+                    })
+                }
+            })
+            .await
+            .map_err(unavailable)?;
+            if let Some(message) = value["invalid"].as_str() {
+                return Err(bad(message));
+            }
+            Ok(SchemaOutcome::Applied(serde_json::from_value(value["warnings"].clone()).map_err(unavailable)?))
+        }
+        _ => Err(bad("Acción no válida.")),
+    }
+}
+
 async fn apply_users(cfg: &Config, app: &docker::App, form: &UsersForm, admin_email: &str) -> Result<&'static str, Failure> {
     match form.action.as_str() {
         "invite" => {
@@ -358,6 +521,9 @@ async fn apply_users(cfg: &Config, app: &docker::App, form: &UsersForm, admin_em
 }
 
 type Failure = (StatusCode, String);
+fn unavailable<E>(_: E) -> Failure {
+    (StatusCode::BAD_GATEWAY, "No se pudo completar la operación con la app. Comprueba que está en marcha.".to_string())
+}
 fn bad(message: &str) -> Failure {
     (StatusCode::BAD_REQUEST, message.to_string())
 }

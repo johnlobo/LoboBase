@@ -292,6 +292,46 @@ pub fn spawn_reaper(cfg: Arc<Config>) {
     });
 }
 
+/// Valida e importa un esquema sin borrar nada (`deleteMissing=false`). El error exterior es un fallo
+/// del servicio; el interior, un rechazo del esquema por parte del usuario.
+pub async fn import_schema(cfg: &Config, session: &Session, input: &Value) -> Result<Result<Vec<String>, &'static str>, Error> {
+    let current = collections(cfg, session).await?;
+    let warnings = match crate::schema::validate(input, &current) {
+        Ok(w) => w,
+        Err(message) => return Ok(Err(message)),
+    };
+    let pending = crate::schema::pending_imports(input, &current);
+    if pending.is_empty() {
+        return Ok(Ok(warnings));
+    }
+    let response = cfg
+        .http
+        .put(format!("{}/collections/import", session.api))
+        .header("Authorization", &session.token)
+        .json(&json!({"collections": pending, "deleteMissing": false}))
+        .send()
+        .await
+        .map_err(|_| Error::upstream())?;
+    if response.status() == reqwest::StatusCode::BAD_REQUEST {
+        return Ok(Err("PocketBase ha rechazado el esquema; revisa campos, reglas e índices"));
+    }
+    if !response.status().is_success() {
+        return Err(Error::upstream());
+    }
+    Ok(Ok(warnings))
+}
+
+/// Ejecuta con la sesión reutilizable de la app. Toma el candado de gestión: no se puede llamar
+/// teniéndolo ya.
+pub async fn pooled<F, Fut>(cfg: &Config, app: &App, operation: F) -> Result<Value, Error>
+where
+    F: FnOnce(Session) -> Fut,
+    Fut: Future<Output = Result<Value, Error>>,
+{
+    let _guard = cfg.lock.lock().await;
+    cfg.pool.with(&Real(cfg), app, Policy::default(), operation).await
+}
+
 /// Usuario de la colección `users` de una app (los que han entrado por Rauthy).
 pub struct AppUser {
     pub email: String,
@@ -303,27 +343,24 @@ pub const APP_USERS_LIMIT: usize = 1000;
 
 /// Lee los usuarios de la app con la sesión reutilizable. Toma el candado de gestión.
 pub async fn app_users(cfg: &Config, app: &App) -> Result<Vec<AppUser>, Error> {
-    let _guard = cfg.lock.lock().await;
-    let value = cfg
-        .pool
-        .with(&Real(cfg), app, Policy::default(), |session| async move {
-            let mut all = Vec::new();
-            for page in 1..=(APP_USERS_LIMIT / 200) {
-                let value = request(
-                    cfg.http
-                        .get(format!("{}/collections/users/records?page={page}&perPage=200&fields=email,created", session.api))
-                        .header("Authorization", &session.token),
-                )
-                .await?;
-                let items = value["items"].as_array().ok_or_else(Error::upstream)?;
-                all.extend(items.iter().cloned());
-                if page as u64 >= value["totalPages"].as_u64().unwrap_or(1) {
-                    break;
-                }
+    let value = pooled(cfg, app, |session| async move {
+        let mut all = Vec::new();
+        for page in 1..=(APP_USERS_LIMIT / 200) {
+            let value = request(
+                cfg.http
+                    .get(format!("{}/collections/users/records?page={page}&perPage=200&fields=email,created", session.api))
+                    .header("Authorization", &session.token),
+            )
+            .await?;
+            let items = value["items"].as_array().ok_or_else(Error::upstream)?;
+            all.extend(items.iter().cloned());
+            if page as u64 >= value["totalPages"].as_u64().unwrap_or(1) {
+                break;
             }
-            Ok(Value::Array(all))
-        })
-        .await?;
+        }
+        Ok(Value::Array(all))
+    })
+    .await?;
     Ok(value
         .as_array()
         .map(|items| {

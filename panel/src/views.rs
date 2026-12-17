@@ -64,7 +64,7 @@ pub fn detail(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> 
 }
 
 fn tabs(name: &str, current: &str) -> String {
-    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("avanzado", "Avanzado", "/avanzado")];
+    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("colecciones", "Colecciones", "/colecciones"), ("avanzado", "Avanzado", "/avanzado")];
     let links = items.iter().map(|(id, label, path)| {
         let aria = if *id == current { r#" aria-current="page""# } else { "" };
         format!(r#"<a href="/apps/{name}{path}"{aria}>{label}</a>"#)
@@ -88,6 +88,8 @@ pub fn flash(code: &str) -> Option<&'static str> {
         "invited" => "Invitación enviada: el usuario recibirá un correo para fijar su contraseña.",
         "enabled" => "Cuenta reactivada.",
         "disabled" => "Cuenta desactivada.",
+        "schema" => "Esquema aplicado.",
+        "schema-warn" => "Esquema aplicado. Hay reglas públicas: revísalas en la tabla.",
         _ => return None,
     })
 }
@@ -221,6 +223,36 @@ mod tests {
         assert!(html.contains("y 10 más"));
         let few = orphans_section(&dir(false), &Some(vec![app_user("c@x.es")]));
         assert!(!few.contains("más"));
+    }
+
+    #[test]
+    fn etiquetas_de_reglas() {
+        assert_eq!(rule_label(&serde_json::Value::Null), ("bloqueada", ""));
+        assert_eq!(rule_label(&serde_json::json!("")), ("pública", "state-off"));
+        assert_eq!(rule_label(&serde_json::json!("@request.auth.id != ''")), ("con filtro", ""));
+    }
+
+    #[test]
+    fn el_plan_escapa_nombres_y_filtros_y_avisa_de_reglas_publicas() {
+        use crate::schema::{Change, Plan, RuleChange};
+        let plan = Plan {
+            unchanged: 1,
+            changes: vec![Change {
+                name: "<img>".into(), new: false, added: vec!["<b>".into()],
+                rules: vec![RuleChange { rule: "listRule".into(), from: Some("a < b".into()), to: Some(String::new()) }],
+                ..Default::default()
+            }],
+        };
+        let html = plan_html(&plan, &["Regla <abierta>".to_string()], "demo", "", "{\"a\":\"<x>\"}");
+        assert!(!html.contains("<img>") && !html.contains("<b>") && !html.contains("<x>") && !html.contains("<abierta>"));
+        assert!(html.contains("&lt;img&gt;") && html.contains("a &lt; b") && html.contains(r#"class="state-off">pública"#));
+        assert!(html.contains("1 sin cambios") && html.contains(r#"value="apply""#));
+    }
+
+    #[test]
+    fn plan_vacio_no_ofrece_aplicar() {
+        let html = plan_html(&crate::schema::Plan { changes: vec![], unchanged: 2 }, &[], "demo", "", "[]");
+        assert!(html.contains("Sin cambios") && !html.contains("Aplicar"));
     }
 
     #[test]
@@ -364,4 +396,72 @@ fn orphans_section(d: &crate::rauthy::Directory, app_users: &Option<Vec<crate::p
         format!(r#"<p class="muted">Estas cuentas existen en la app pero ya no podrían volver a entrar con Rauthy. Sus datos siguen en la app.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Correo</th><th>Creada</th><th>Motivo</th></tr></thead><tbody>{rows}</tbody></table></div>{more}"#)
     };
     format!(r#"<section class="card"><h2>Cuentas de la app</h2>{body}</section>"#)
+}
+
+/// Lo que muestra el editor de esquema.
+pub struct SchemaState {
+    /// Contenido del cuadro de texto.
+    pub text: String,
+    pub plan: Option<crate::schema::Plan>,
+    pub warnings: Vec<String>,
+}
+
+/// `null` bloquea (solo superusuarios), `""` abre a cualquiera y un texto es un filtro.
+fn rule_label(rule: &serde_json::Value) -> (&'static str, &'static str) {
+    match rule {
+        serde_json::Value::Null => ("bloqueada", ""),
+        serde_json::Value::String(s) if s.is_empty() => ("pública", "state-off"),
+        _ => ("con filtro", ""),
+    }
+}
+
+fn rule_text(rule: &Option<String>) -> String {
+    match rule {
+        None => "bloqueada".into(),
+        Some(s) if s.is_empty() => "<strong class=\"state-off\">pública</strong>".into(),
+        Some(s) => format!("<code>{}</code>", escape(s)),
+    }
+}
+
+fn plan_html(plan: &crate::schema::Plan, warnings: &[String], name: &str, csrf_field: &str, text: &str) -> String {
+    let warn = warnings.iter().map(|w| format!(r#"<p class="notice danger" role="alert">{}</p>"#, escape(w))).collect::<String>();
+    if plan.changes.is_empty() {
+        return format!(r#"<section class="card"><h2>Plan de cambios</h2>{warn}<p class="notice ok">Sin cambios: el esquema ya coincide con el de la app.</p></section>"#);
+    }
+    let list = |label: &str, items: &[String]| if items.is_empty() { String::new() } else {
+        format!("<li>{label}: {}</li>", items.iter().map(|i| format!("<code>{}</code>", escape(i))).collect::<Vec<_>>().join(", "))
+    };
+    let items = plan.changes.iter().map(|c| {
+        let head = if c.new { format!("Colección nueva <strong>{}</strong>", escape(&c.name)) } else { format!("Colección <strong>{}</strong>", escape(&c.name)) };
+        let rules = c.rules.iter().map(|r| format!("<li>Regla <code>{}</code>: {} → {}</li>", escape(&r.rule), rule_text(&r.from), rule_text(&r.to))).collect::<String>();
+        format!("<li>{head}<ul>{}{}{}{rules}</ul></li>", list(if c.new { "Campos" } else { "Campos nuevos" }, &c.added), list("Campos modificados", &c.changed), list("Otros cambios", &c.other))
+    }).collect::<String>();
+    let same = if plan.unchanged > 0 { format!(r#"<p class="hint">{} sin cambios.</p>"#, plan.unchanged) } else { String::new() };
+    format!(r#"<section class="card"><h2>Plan de cambios</h2>{warn}<ul class="plan">{items}</ul>{same}<form method="post" action="/apps/{name}/colecciones">{csrf_field}<input name="action" type="hidden" value="apply"><input name="schema" type="hidden" value="{}"><p class="hint">Se añade y se modifica lo indicado; las colecciones y campos que omitas se conservan, no se borra nada.</p><button class="primary">Aplicar</button></form></section>"#, escape(text))
+}
+
+pub fn colecciones(
+    cfg: &Config, app: &App, email: &str, csrf: &str,
+    data: &Result<Vec<serde_json::Value>, String>, state: &SchemaState, notice: Option<(bool, String)>,
+) -> Html<String> {
+    let name = escape(&app.name);
+    let csrf_field = format!(r#"<input name="csrf" type="hidden" value="{}">"#, escape(csrf));
+    let body = match data {
+        Err(e) => format!(r#"<div class="card danger" role="alert">{}</div>"#, escape(e)),
+        Ok(list) => {
+            let rows = list.iter().map(|c| {
+                let cell = |key: &str| { let (t, class) = rule_label(&c[key]); format!(r#"<td class="{class}">{t}</td>"#) };
+                format!("<tr><td><strong>{}</strong></td><td>{}</td><td>{}</td>{}{}{}{}{}</tr>",
+                    escape(c["name"].as_str().unwrap_or_default()), escape(c["type"].as_str().unwrap_or_default()),
+                    c["fields"].as_array().map_or(0, Vec::len),
+                    cell("listRule"), cell("viewRule"), cell("createRule"), cell("updateRule"), cell("deleteRule"))
+            }).collect::<String>();
+            let rows = if rows.is_empty() { r#"<tr><td colspan="8" class="muted">Todavía no hay colecciones.</td></tr>"#.to_string() } else { rows };
+            format!(r#"<section class="card"><h2>Colecciones</h2><p class="muted">Reglas de acceso de cada colección: <em>bloqueada</em> solo permite a los superusuarios, <em>pública</em> permite a cualquiera, incluso sin entrar.</p><div class="table-scroll"><table class="compact"><thead><tr><th>Nombre</th><th>Tipo</th><th>Campos</th><th>Listar</th><th>Ver</th><th>Crear</th><th>Editar</th><th>Borrar</th></tr></thead><tbody>{rows}</tbody></table></div><p class="hint">No se muestran las colecciones del sistema ni <code>users</code>.</p></section>"#)
+        }
+    };
+    let plan = state.plan.as_ref().map(|p| plan_html(p, &state.warnings, &name, &csrf_field, &state.text)).unwrap_or_default();
+    let editor = format!(r#"<section class="card"><h2>Esquema</h2><form method="post" action="/apps/{name}/colecciones">{csrf_field}<input name="action" type="hidden" value="plan"><label for="schema">Esquema en JSON (formato de PocketBase 0.40.6)</label><textarea id="schema" name="schema" rows="18" spellcheck="false">{}</textarea><p class="hint">Primero se muestra un plan con lo que cambiaría; nada se aplica hasta que pulses Aplicar. No se borran colecciones ni campos.</p><button class="primary">Ver plan</button></form></section>"#, escape(&state.text));
+    let page = format!("{}{}{body}{plan}{editor}", app_header(cfg, app, "colecciones"), notice_html(notice));
+    authenticated(cfg, email, csrf, &page)
 }

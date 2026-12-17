@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub struct Error(StatusCode, &'static str);
+pub struct Error(pub StatusCode, pub &'static str);
 impl Error {
     pub fn upstream() -> Self {
         Self(
@@ -239,31 +239,10 @@ async fn apply(
         let result = pb::with_session(&cfg, &app, |session| {
             let cfg = &cfg;
             async move {
-                let current = pb::collections(&cfg, &session).await?;
-                let warnings = schema::validate(&input, &current)
-                    .map_err(|message| Error(StatusCode::BAD_REQUEST, message))?;
-                let collections = schema::pending_imports(&input, &current);
-                if collections.is_empty() {
-                    return Ok(json!({"ok": true, "warnings": warnings}));
+                match pb::import_schema(cfg, &session, &input).await? {
+                    Ok(warnings) => Ok(json!({"ok": true, "warnings": warnings})),
+                    Err(message) => Err(Error(StatusCode::BAD_REQUEST, message)),
                 }
-                let response = cfg
-                    .http
-                    .put(format!("{}/collections/import", session.api))
-                    .header("Authorization", &session.token)
-                    .json(&json!({"collections": collections, "deleteMissing": false}))
-                    .send()
-                    .await
-                    .map_err(|_| Error::upstream())?;
-                if response.status() == StatusCode::BAD_REQUEST {
-                    return Err(Error(
-                        StatusCode::BAD_REQUEST,
-                        "PocketBase ha rechazado el esquema; revisa campos, reglas e índices",
-                    ));
-                }
-                if !response.status().is_success() {
-                    return Err(Error::upstream());
-                }
-                Ok(json!({"ok": true, "warnings": warnings}))
             }
         })
         .await;

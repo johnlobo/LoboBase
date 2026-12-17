@@ -1,4 +1,5 @@
 //! Validación previa a la importación fusionada de PocketBase.
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -222,6 +223,79 @@ pub fn pending_imports(input: &Value, current: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Cambio de una regla de acceso. `None` es `null` en PocketBase: solo superusuarios.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+pub struct RuleChange {
+    pub rule: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Default, Clone)]
+pub struct Change {
+    pub name: String,
+    pub new: bool,
+    pub added: Vec<String>,
+    pub changed: Vec<String>,
+    pub rules: Vec<RuleChange>,
+    pub other: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Default, Clone)]
+pub struct Plan {
+    pub changes: Vec<Change>,
+    pub unchanged: usize,
+}
+
+fn names(fields: &Value) -> Vec<String> {
+    fields.as_array().into_iter().flatten().filter_map(|f| f["name"].as_str().map(String::from)).collect()
+}
+
+/// Un valor enviado difiere si alguna de sus claves no coincide: lo omitido conserva el actual.
+fn differs(new: &Value, old: &Value) -> bool {
+    new.as_object().is_some_and(|o| o.iter().any(|(k, v)| old.get(k) != Some(v)))
+}
+
+fn rule_text(v: &Value) -> Option<String> {
+    v.as_str().map(String::from)
+}
+
+/// Qué haría importar `input` sobre `current`. Se asume ya validado; no se borra nada.
+pub fn plan(input: &Value, current: &[Value]) -> Plan {
+    let total = input.as_array().map_or(0, Vec::len);
+    let mut changes = Vec::new();
+    for c in pending_imports(input, current) {
+        let name = c["name"].as_str().unwrap_or_default().to_string();
+        let Some(old) = current.iter().find(|o| o["id"] == c["id"]) else {
+            changes.push(Change { name, new: true, added: names(&c["fields"]), ..Default::default() });
+            continue;
+        };
+        let mut ch = Change { name, ..Default::default() };
+        for f in c["fields"].as_array().into_iter().flatten() {
+            let label = f["name"].as_str().unwrap_or_default().to_string();
+            match old["fields"].as_array().and_then(|a| a.iter().find(|o| o["id"] == f["id"])) {
+                None => ch.added.push(label),
+                Some(of) if differs(f, of) => ch.changed.push(label),
+                Some(_) => {}
+            }
+        }
+        for (key, value) in c.as_object().into_iter().flatten() {
+            if matches!(key.as_str(), "fields" | "id" | "created" | "updated" | "system") || old.get(key) == Some(value) {
+                continue;
+            }
+            if key.ends_with("Rule") {
+                ch.rules.push(RuleChange { rule: key.clone(), from: rule_text(&old[key]), to: rule_text(value) });
+            } else {
+                ch.other.push(key.clone());
+            }
+        }
+        if !(ch.added.is_empty() && ch.changed.is_empty() && ch.rules.is_empty() && ch.other.is_empty()) {
+            changes.push(ch);
+        }
+    }
+    Plan { unchanged: total.saturating_sub(changes.len()), changes }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,5 +494,60 @@ mod tests {
         c["listRule"] = json!("");
         c["viewRule"] = json!("");
         assert_eq!(validate(&json!([c]), &[old]).unwrap().len(), 2);
+    }
+
+    fn base(rule: Value) -> Value {
+        json!({"id":"pbc_n","name":"notas","type":"base","listRule":rule,
+               "fields":[{"id":"f1","name":"texto","type":"text","required":false}]})
+    }
+
+    #[test]
+    fn plan_sin_cambios() {
+        let cur = [base(Value::Null)];
+        let p = plan(&json!([base(Value::Null)]), &cur);
+        assert_eq!(p, Plan { changes: vec![], unchanged: 1 });
+    }
+
+    #[test]
+    fn plan_coleccion_nueva_y_campos() {
+        let p = plan(&json!([base(Value::Null)]), &[]);
+        assert_eq!(p.changes.len(), 1);
+        assert!(p.changes[0].new && p.changes[0].added == ["texto"]);
+    }
+
+    #[test]
+    fn plan_campo_nuevo_y_cambiado() {
+        let cur = [base(Value::Null)];
+        let mut next = base(Value::Null);
+        next["fields"][0]["required"] = json!(true);
+        next["fields"].as_array_mut().unwrap().push(json!({"id":"f2","name":"hecho","type":"bool"}));
+        let ch = &plan(&json!([next]), &cur).changes[0];
+        assert_eq!((ch.added.as_slice(), ch.changed.as_slice()), (&["hecho".to_string()][..], &["texto".to_string()][..]));
+    }
+
+    #[test]
+    fn un_campo_omitido_o_parcial_no_cuenta_como_cambio() {
+        let cur = [base(Value::Null)];
+        let mut next = base(Value::Null);
+        next["fields"] = json!([{"id":"f1","name":"texto","type":"text"}]);
+        assert!(plan(&json!([next]), &cur).changes.is_empty());
+    }
+
+    #[test]
+    fn plan_cambio_de_reglas_distingue_null_vacio_y_filtro() {
+        let cur = [base(Value::Null)];
+        let ch = &plan(&json!([base(json!(""))]), &cur).changes[0];
+        assert_eq!(ch.rules, [RuleChange { rule: "listRule".into(), from: None, to: Some(String::new()) }]);
+        let ch = &plan(&json!([base(json!("@request.auth.id != ''"))]), &cur).changes[0];
+        assert_eq!(ch.rules[0].to.as_deref(), Some("@request.auth.id != ''"));
+    }
+
+    #[test]
+    fn el_plan_ignora_fechas_y_ids() {
+        let mut cur = base(Value::Null);
+        cur["created"] = json!("2026-01-01");
+        let mut next = base(Value::Null);
+        next["created"] = json!("2030-01-01");
+        assert!(plan(&json!([next]), &[cur]).changes.is_empty());
     }
 }
