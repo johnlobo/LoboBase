@@ -33,11 +33,11 @@ pub fn random_hex(bytes: usize) -> String {
     buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Rauthy restringe por prefijo: rechaza también subgrupos que ya darían acceso a la app nueva.
+/// Rauthy restringe por prefijo: evita heredar miembros o solapar el grupo de otra app.
 fn new_group_name(name: &str, groups: &[crate::rauthy::Group]) -> Result<String, String> {
     let group = format!("{name}-users");
-    if groups.iter().any(|g| g.name.starts_with(&group)) {
-        return Err(format!("Ya existe un grupo que empieza por «{group}». No se reutiliza para evitar dar acceso a usuarios anteriores; revisa esos grupos o usa otro nombre de app."));
+    if groups.iter().any(|g| g.name.starts_with(&group) || group.starts_with(&g.name)) {
+        return Err(format!("Ya existe un grupo cuyo nombre se solapa con «{group}». No se reutiliza para evitar accesos cruzados; revisa esos grupos o usa otro nombre de app."));
     }
     Ok(group)
 }
@@ -231,6 +231,9 @@ mod tests {
             let groups = [crate::rauthy::Group { id: "previo".into(), name: name.into() }];
             assert!(new_group_name("app", &groups).is_err());
         }
+        // La nueva app tampoco debe crear un subgrupo que dé acceso a otra app previa.
+        let groups = [crate::rauthy::Group { id: "previo".into(), name: "app-users".into() }];
+        assert!(new_group_name("app-users-otra", &groups).is_err());
         let groups = [crate::rauthy::Group { id: "otro".into(), name: "otra-app-users".into() }];
         assert_eq!(new_group_name("app", &groups).unwrap(), "app-users");
     }

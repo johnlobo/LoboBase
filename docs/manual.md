@@ -117,7 +117,8 @@ letra). Se crean su base de datos, su login, el grupo vacío `<nombre>-users` ex
 y su subdominio con certificado. **Guarda la contraseña de administrador: solo se muestra una vez.**
 
 Si la creación falla, se intenta deshacer también el grupo recién creado. No se reutiliza ningún
-grupo que ya coincida con ese prefijo, para no conceder acceso a sus miembros anteriores. Si borraste
+grupo cuyo nombre se solape con el nuevo, para no heredar miembros ni introducir accesos cruzados
+por la restricción de prefijo. Si borraste
 una app y conservaste su grupo, revísalo en Rauthy antes de recrearla con el mismo nombre; no se
 elimina automáticamente al borrar una app porque puede estar usado en otros sitios.
 

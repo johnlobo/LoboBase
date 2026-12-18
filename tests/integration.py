@@ -163,15 +163,15 @@ def main():
             return token
 
         # Una colisión no adopta ni modifica grupos previos, ni crea el cliente.
-        for suffix in ["-users", "-users-editores"]:
+        for suffix, extra in [("-users", ""), ("-users-editores", ""), ("-users", "-users-new")]:
             collision = "api-col-" + secrets.token_hex(5)
             code, raw = request(RAUTHY + "/groups", "POST", {"group": collision + suffix}, ra_key)
             assert code in (200, 201)
             own_group = json.loads(raw)
             try:
-                form("/apps", {"name": collision}, 502)
+                form("/apps", {"name": collision + extra}, 502)
                 assert any(g["id"] == own_group["id"] and g["name"] == own_group["name"] for g in groups())
-                assert request(RAUTHY + "/clients/app-" + collision, token=ra_key)[0] == 404
+                assert request(RAUTHY + "/clients/app-" + collision + extra, token=ra_key)[0] == 404
             finally:
                 assert request(RAUTHY + "/groups/" + own_group["id"], "DELETE", token=ra_key)[0] in (200, 204)
         # Provoca un fallo posterior a crear grupo y cliente sin tocar un volumen ajeno.
