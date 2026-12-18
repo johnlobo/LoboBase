@@ -1,5 +1,6 @@
 """Comprobaciones de navegador con peticiones retenidas para observar el estado de espera."""
 from urllib.parse import parse_qs
+import base64
 
 
 def submit_loading(page, form, button, message, *, fields, screenshot=None, real=False):
@@ -8,6 +9,12 @@ def submit_loading(page, form, button, message, *, fields, screenshot=None, real
     target = "/".join(origin) + url
     held = []
     original = page.content()
+    csrf = form.locator('[name="csrf"]').input_value()
+    # Los locators esperan las navegaciones; CDP permite observar el documento aún pendiente.
+    cdp = page.context.new_cdp_session(page)
+
+    def read(expression):
+        return cdp.send("Runtime.evaluate", {"expression": expression, "returnByValue": True})["result"].get("value")
 
     def hold(route):
         if route.request.method == "POST":
@@ -17,23 +24,24 @@ def submit_loading(page, form, button, message, *, fields, screenshot=None, real
 
     page.route(target, hold)
     try:
-        form.evaluate("(form, button) => form.requestSubmit(button)", button.element_handle())
-        page.wait_for_selector("#operation-status:not([hidden])")
-        page.wait_for_function("document.querySelector('.shell').inert")
-        assert page.locator("#operation-label").inner_text() == message
-        assert form.get_attribute("aria-busy") == "true"
-        page.wait_for_timeout(100)
+        form.evaluate("(form, button) => { window.loadingForm = form; window.loadingButton = button; form.requestSubmit(button); }", button.element_handle())
+        page.wait_for_timeout(200)
+        assert read("!document.querySelector('#operation-status').hidden")
+        assert read("document.querySelector('.shell').inert")
+        assert read("document.querySelector('#operation-label').textContent") == message
+        assert read("loadingForm.getAttribute('aria-busy')") == "true"
         assert len(held) == 1
         data = parse_qs(held[0].request.post_data, keep_blank_values=True)
         for name, value in fields.items():
             assert data[name] == [value], "Se alteró el campo " + name
-        assert data["csrf"]  # El bloqueo visual conserva el token CSRF nativo.
+        assert csrf and data["csrf"] == [csrf]  # Se conserva el token CSRF nativo.
         # Un segundo envío programático también debe quedar bloqueado, incluso sin ratón.
-        form.evaluate("(form, button) => form.requestSubmit(button)", button.element_handle())
+        read("loadingForm.requestSubmit(loadingButton)")
         page.wait_for_timeout(100)
         assert len(held) == 1
         if screenshot:
-            page.screenshot(path=str(screenshot), full_page=True)
+            captured = cdp.send("Page.captureScreenshot", {"format": "png"})
+            screenshot.write_bytes(base64.b64decode(captured["data"]))
         with page.expect_navigation(wait_until="load") as navigation:
             if real:
                 held[0].continue_()
@@ -45,6 +53,7 @@ def submit_loading(page, form, button, message, *, fields, screenshot=None, real
         assert response.status == (200 if real else 400)
         return response.text()
     finally:
+        cdp.detach()
         page.unroute(target, hold)
         # Una aserción fallida no debe dejar una navegación detenida en el navegador.
         for route in held:
@@ -81,11 +90,12 @@ def check_loading_controls(page, panel, app, previews):
     target = panel + "/apps/" + app
     held = []
     page.route(target, lambda route: held.append(route))
+    cdp = page.context.new_cdp_session(page)
     try:
         page.locator('a.app-name[href="/apps/' + app + '"]').evaluate("link => link.click()")
-        page.wait_for_selector("#operation-status:not([hidden])")
-        assert page.locator("#operation-label").inner_text() == "Cargando…"
-        page.wait_for_timeout(100)
+        page.wait_for_timeout(200)
+        observed = cdp.send("Runtime.evaluate", {"expression": "[document.querySelector('#operation-status').hidden, document.querySelector('#operation-label').textContent]", "returnByValue": True})
+        assert observed["result"]["value"] == [False, "Cargando…"]
         assert len(held) == 1
         with page.expect_navigation(wait_until="load"):
             held[0].continue_()
@@ -95,5 +105,6 @@ def check_loading_controls(page, panel, app, previews):
         assert page.locator("#operation-status").is_hidden()
         assert not page.locator(".shell").evaluate("node => node.inert")
     finally:
+        cdp.detach()
         page.unroute(target)
     print("OK: espera en formularios y navegación; acciones y CSRF conservados; sin duplicados")
