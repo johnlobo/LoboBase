@@ -1,6 +1,6 @@
 """Comprobaciones de navegador con peticiones retenidas para observar el estado de espera."""
 from urllib.parse import parse_qs
-import base64
+import re
 
 
 def submit_loading(page, form, button, message, *, fields, screenshot=None, real=False):
@@ -31,6 +31,7 @@ def submit_loading(page, form, button, message, *, fields, screenshot=None, real
         assert read("document.querySelector('#operation-label').textContent") == message
         assert read("loadingForm.getAttribute('aria-busy')") == "true"
         assert len(held) == 1
+        print("OK: indicador visible antes de enviar al servidor", flush=True)
         data = parse_qs(held[0].request.post_data, keep_blank_values=True)
         for name, value in fields.items():
             assert data[name] == [value], "Se alteró el campo " + name
@@ -40,8 +41,16 @@ def submit_loading(page, form, button, message, *, fields, screenshot=None, real
         page.wait_for_timeout(100)
         assert len(held) == 1
         if screenshot:
-            captured = cdp.send("Page.captureScreenshot", {"format": "png"})
-            screenshot.write_bytes(base64.b64decode(captured["data"]))
+            # Una captura del documento en navegación puede esperar a que llegue la respuesta.
+            # Renderiza una copia sin scripts del DOM observado, sin retener otra navegación.
+            markup = re.sub(r"<script>.*?</script>", "", read("document.documentElement.outerHTML"), flags=re.S)
+            preview = page.context.new_page()
+            try:
+                preview.goto("/".join(origin))
+                preview.set_content(markup)
+                preview.screenshot(path=str(screenshot))
+            finally:
+                preview.close()
         with page.expect_navigation(wait_until="load") as navigation:
             if real:
                 held[0].continue_()
@@ -50,6 +59,7 @@ def submit_loading(page, form, button, message, *, fields, screenshot=None, real
         assert page.locator("#operation-status").is_hidden()
         assert not page.locator(".shell").evaluate("node => node.inert")
         response = navigation.value
+        print("OK: navegación completada y espera retirada", flush=True)
         assert response.status == (200 if real else 400)
         return response.text()
     finally:
