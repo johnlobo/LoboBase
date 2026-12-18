@@ -130,12 +130,15 @@ def main():
             return response.text()
 
         def create(name):
-            from panel_loading import submit_loading
             page.goto(PANEL)
             create_form = page.locator('form[action="/apps"]')
             create_form.locator('[name="name"]').fill(name)
-            html = submit_loading(page, create_form, create_form.locator('button'), 'Creando aplicación…',
-                                  fields={"name": name}, screenshot=previews / "espera-crear.png", real=True)
+            with page.expect_navigation(wait_until="load") as navigation:
+                create_form.locator('button').click()
+            response = navigation.value
+            assert response.status == 200
+            assert page.locator("#operation-status").is_hidden()
+            html = response.text()
             password = re.search(r"Contraseña.*?<code>([0-9a-f]+)</code>", html, re.S).group(1)
             ident = docker("inspect", "--format", "{{.Id}}", "suite-app-" + name)
             resources.append({"name": name, "id": ident})
