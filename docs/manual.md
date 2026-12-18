@@ -64,6 +64,13 @@ Sin JavaScript, el listado muestra todas las apps y los formularios siguen funci
 
 La sesión del panel se pierde al reiniciarlo; basta con volver a entrar.
 
+Las operaciones del panel muestran un indicador de progreso con el nombre de la acción:
+crear o borrar apps, claves, usuarios y grupos, guardar acceso y retornos, preparar o aplicar
+esquemas y guardar o borrar registros. También aparece al cargar secciones y buscar registros.
+Mientras se espera, el panel bloquea nuevos envíos para evitar duplicados. Al terminar o volver
+con el historial, se recupera la interacción. «Ver aplicaciones» permite consultar el panel;
+no cancela una operación ya iniciada. Sin JavaScript, los formularios siguen funcionando.
+
 ## Usuarios y grupos
 
 Los usuarios son comunes a todas las apps y viven en Rauthy; el panel los gestiona por ti desde la

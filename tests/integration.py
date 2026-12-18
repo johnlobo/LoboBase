@@ -130,7 +130,12 @@ def main():
             return response.text()
 
         def create(name):
-            html = form("/apps", {"name": name})
+            from panel_loading import submit_loading
+            page.goto(PANEL)
+            create_form = page.locator('form[action="/apps"]')
+            create_form.locator('[name="name"]').fill(name)
+            html = submit_loading(page, create_form, create_form.locator('button'), 'Creando aplicación…',
+                                  fields={"name": name}, screenshot=previews / "espera-crear.png", real=True)
             password = re.search(r"Contraseña.*?<code>([0-9a-f]+)</code>", html, re.S).group(1)
             ident = docker("inspect", "--format", "{{.Id}}", "suite-app-" + name)
             resources.append({"name": name, "id": ident})
@@ -145,6 +150,8 @@ def main():
         names = ["api-test-" + secrets.token_hex(5) for _ in range(2)]
         passwords = [create(name) for name in names]
         keys = [issue(name) for name in names]
+        from panel_loading import check_loading_controls
+        check_loading_controls(page, PANEL, names[0], previews)
         for name in names:
             form("/apps/" + name + "/key", {"action": "revoke", "csrf": "incorrecto"}, 403)
         api("app", status=401)
