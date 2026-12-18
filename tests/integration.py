@@ -153,8 +153,6 @@ def main():
         names = ["api-test-" + secrets.token_hex(5) for _ in range(2)]
         passwords = [create(name) for name in names]
         keys = [issue(name) for name in names]
-        from panel_loading import check_loading_controls
-        check_loading_controls(page, PANEL, names[0], previews)
         for name in names:
             form("/apps/" + name + "/key", {"action": "revoke", "csrf": "incorrecto"}, 403)
         api("app", status=401)
@@ -270,6 +268,11 @@ def main():
             no_temporary()
         assert api("schema", keys[1]) == []
         no_temporary()
+
+        # Las pestañas de datos mantienen su sesión reutilizable hasta caducar o reiniciar.
+        # Comprueba primero la limpieza de la API; el reinicio siguiente limpia también ese pool.
+        from panel_loading import check_loading_controls
+        check_loading_controls(page, PANEL, names[0], previews)
 
         # Las claves sobreviven al reinicio; el fichero no contiene su valor en claro.
         contents = docker("compose", "-f", str(ROOT / "local/compose.yaml"), "exec", "-T", "panel", "cat", "/data/gestion.json")
