@@ -19,7 +19,8 @@ def submit_loading(page, form, button, message, *, fields, screenshot):
         form.requestSubmit(button);
     }""", button.element_handle())
     page.wait_for_selector("#operation-status:not([hidden])")
-    assert page.locator("#operation-label").inner_text() == message
+    actual_message = page.locator("#operation-label").inner_text()
+    assert actual_message == message, f"Esperado {message}; recibido {actual_message}"
     assert form.get_attribute("aria-busy") == "true"
     assert page.locator(".shell").evaluate("node => node.inert")
     sent = page.evaluate("loadingRequests")

@@ -33,9 +33,11 @@
   window.addEventListener('pageshow', resetLoading);
 
   function operationLabel(form, submitter) {
-    const path = new URL(form.action, location.href).pathname;
+    // Un control name=action oculta form.action; lee los atributos, no las propiedades.
+    const path = new URL(submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href, location.href).pathname;
     const action = submitter?.name === 'action' ? submitter.value : new FormData(form).get('action');
-    if (form.method.toLowerCase() === 'get') return 'Cargando resultados…';
+    const method = submitter?.getAttribute('formmethod') || form.getAttribute('method') || 'get';
+    if (method.toLowerCase() === 'get') return 'Cargando resultados…';
     if (path === '/apps') return 'Creando aplicación…';
     if (path === '/logout') return 'Cerrando sesión…';
     if (path.endsWith('/delete')) return 'Borrando aplicación…';
@@ -55,7 +57,9 @@
 
   document.addEventListener('submit', event => {
     const form = event.target;
-    if (event.defaultPrevented || !(form instanceof HTMLFormElement) || form.target && form.target !== '_self') return;
+    if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+    const target = event.submitter?.getAttribute('formtarget') || form.getAttribute('target');
+    if (target && target !== '_self') return;
     if (pending) { event.preventDefault(); return; }
     startLoading(operationLabel(form, event.submitter), form);
   });
