@@ -46,7 +46,7 @@ button.danger{background:var(--danger);border-color:var(--danger);color:white}
 code.secret{font-size:18px;padding:6px 10px;background:#f5f7fb;border:1px solid var(--line);border-radius:6px;user-select:all}
 
 /* Estado compartido para operaciones y navegación que esperan al servidor. */
-.operation-status{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:rgba(243,245,248,.92);backdrop-filter:blur(2px);cursor:progress}
+.operation-status{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:rgba(243,245,248,.92);backdrop-filter:blur(2px);cursor:progress;outline:none}
 .operation-card{width:min(100%,390px);padding:32px 24px;text-align:center;background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 48px rgba(32,41,54,.1)}
 .operation-card p{margin:0 0 12px}.operation-card .muted,.operation-card a{font-size:14px}
 #operation-label{font-size:18px;font-weight:650;overflow-wrap:anywhere}

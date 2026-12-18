@@ -30,7 +30,15 @@ def submit_loading(page, form, button, message, *, fields, screenshot):
     # Un segundo envío programático también queda bloqueado, incluso sin ratón.
     page.evaluate("loadingForm.requestSubmit(loadingButton)")
     assert len(page.evaluate("loadingRequests")) == 1
-    page.screenshot(path=str(screenshot), full_page=True)
+    page.screenshot(path=str(screenshot))
+    if screenshot.name == "espera-crear.png":
+        page.emulate_media(reduced_motion="reduce")
+        assert page.locator(".operation-spinner").evaluate("node => getComputedStyle(node).animationName") == "none"
+        page.set_viewport_size({"width": 375, "height": 812})
+        page.screenshot(path=str(screenshot.with_name("espera-crear-movil.png")))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 720})
+        page.emulate_media(reduced_motion="no-preference")
     # Una nueva respuesta HTTP de error debe recuperar la interacción.
     page.route(target, lambda route: route.fulfill(status=400, content_type="text/html", body=original), times=1)
     response = page.goto(target)
@@ -65,6 +73,12 @@ def check_loading_controls(page, panel, app, previews):
         form = page.locator('form[action$="/key"]')
         submit_loading(page, form, form.locator('[value="' + action + '"]'), message,
                        fields={"action": action}, screenshot=previews / ("espera-" + action + ".png"))
+
+    # Los formularios con action oculto tampoco deben ocultar la ruta del formulario.
+    page.goto(panel + "/apps/" + app + "/colecciones")
+    form = page.locator('form:has(input[name="action"][value="plan"])')
+    submit_loading(page, form, form.locator('button'), 'Preparando plan de cambios…',
+                   fields={"action": "plan"}, screenshot=previews / "espera-plan.png")
 
     page.goto(panel)
     target = panel + "/apps/" + app
