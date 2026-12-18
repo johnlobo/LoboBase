@@ -21,18 +21,21 @@ Cada app queda en `https://miapp.apps.DOMINIO` (base de datos y API).
 1. Entra en `https://PANEL` y crea la app. Nombre: de 2 a 30 caracteres, minúsculas, números y
    guiones, empezando por letra.
 2. **Guarda la contraseña de administrador**: solo se muestra una vez.
-3. Abre `https://miapp.apps.DOMINIO/` y prueba el login con la página de prueba.
+3. En **Acceso**, añade al grupo `miapp-users` a quienes deban entrar (también a ti si quieres
+   probar el login). Después abre `https://miapp.apps.DOMINIO/`.
 
-El panel deja configurado el cliente `app-miapp` en Rauthy y el login en PocketBase. Solo se entra
+El panel crea el grupo vacío `miapp-users`, lo exige en el cliente `app-miapp` de Rauthy y
+configura el login en PocketBase. Solo se entra
 con Rauthy: no hay contraseñas propias de la app ni registro público.
 
 ## 2. Decidir quién puede entrar
 
-**Cualquier usuario de Rauthy puede entrar en cualquier app.** Para limitarlo, en el panel, pestaña
-**Acceso** de la app:
+Las apps nuevas ya exigen su grupo `miapp-users`, inicialmente vacío: ser administrador del
+panel no añade a nadie automáticamente. En la pestaña **Acceso**, añade al grupo a quien deba entrar.
+Puedes elegir otro grupo exigido o crear uno adicional desde esa pestaña.
 
-1. Pulsa **Crear grupo** (propone `miapp-users`) y deja marcado «Exigirlo en esta app».
-2. Añade al grupo a quien deba entrar (si ya existe el grupo, basta con elegirlo como grupo exigido).
+Las apps anteriores mantienen su configuración. Si una app no tiene restricción, **cualquier
+usuario de Rauthy puede entrar**; puedes limitarla eligiendo un grupo en **Acceso**.
 
 La restricción es por **prefijo**: también entra quien tenga un grupo que empiece igual.
 

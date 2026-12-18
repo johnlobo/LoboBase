@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 pub struct Created {
+    pub group: String,
     pub url: String,
     pub admin_email: String,
     pub admin_password: String,
@@ -14,6 +15,7 @@ pub struct Created {
 /// Lo que se ha creado hasta ahora, para deshacerlo si algo falla.
 #[derive(Default)]
 struct Done {
+    group: Option<String>,
     client: bool,
     volume: bool,
     container: bool,
@@ -29,6 +31,15 @@ pub fn random_hex(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).expect("sin fuente de aleatoriedad");
     buf.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Rauthy restringe por prefijo: rechaza también subgrupos que ya darían acceso a la app nueva.
+fn new_group_name(name: &str, groups: &[crate::rauthy::Group]) -> Result<String, String> {
+    let group = format!("{name}-users");
+    if groups.iter().any(|g| g.name.starts_with(&group)) {
+        return Err(format!("Ya existe un grupo que empieza por «{group}». No se reutiliza para evitar dar acceso a usuarios anteriores; revisa esos grupos o usa otro nombre de app."));
+    }
+    Ok(group)
 }
 
 pub async fn create_app(cfg: &Config, name: &str) -> Result<Created, String> {
@@ -55,7 +66,14 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
     let url = cfg.app_url(name, port);
     let redirects = [format!("{url}/"), format!("{url}/api/oauth2-redirect")];
 
-    // 1. Cliente OIDC en Rauthy
+    // 1. Grupo propio vacío. No reutilizar grupos existentes ni heredar sus miembros.
+    let groups = crate::rauthy::groups(cfg).await.map_err(|e| crate::rauthy::friendly(&e))?;
+    let group = new_group_name(name, &groups)?;
+    let created = crate::rauthy::create_group(cfg, &group).await
+        .map_err(|e| format!("No se pudo crear el grupo de la app: {}", crate::rauthy::friendly(&e)))?;
+    done.group = Some(created.id);
+
+    // 2. Cliente OIDC en Rauthy, limitado al grupo desde su primera configuración.
     rauthy(cfg, Method::POST, "/clients", Some(json!({
         "id": client_id, "name": name, "confidential": true, "redirect_uris": redirects,
     })))
@@ -75,10 +93,11 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
         "auth_code_lifetime": 60, "access_token_lifetime": 3600,
         "scopes": scopes, "default_scopes": scopes,
         "challenges": ["S256"], "force_mfa": false,
+        "restrict_group_prefix": group,
     })))
     .await?;
 
-    // 2. PocketBase propio
+    // 3. PocketBase propio
     if docker(&["volume", "inspect", &volume]).await.is_ok() {
         return Err(format!("Ya hay datos en el volumen {volume}; no los reutilizo"));
     }
@@ -107,7 +126,7 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
     let api = format!("http://{container}:8090/api");
     wait_healthy(cfg, &api).await?;
 
-    // 3. Superusuario y login OIDC
+    // 4. Superusuario y login OIDC
     let admin_password = random_hex(12);
     docker(&[
         "exec", &container, "/pb/pocketbase", "superuser", "upsert",
@@ -136,7 +155,7 @@ async fn steps(cfg: &Config, name: &str, port: u16, done: &mut Done) -> Result<C
         })))
     .await?;
 
-    Ok(Created { url, admin_email: cfg.admin_email.clone(), admin_password })
+    Ok(Created { group, url, admin_email: cfg.admin_email.clone(), admin_password })
 }
 
 async fn rollback(cfg: &Config, name: &str, done: &Done) {
@@ -154,6 +173,11 @@ async fn rollback(cfg: &Config, name: &str, done: &Done) {
     if done.client {
         if let Err(e) = rauthy(cfg, Method::DELETE, &format!("/clients/app-{name}"), None).await {
             eprintln!("deshacer: {e}");
+        }
+    }
+    if let Some(id) = &done.group {
+        if let Err(e) = rauthy(cfg, Method::DELETE, &format!("/groups/{id}"), None).await {
+            eprintln!("deshacer grupo de {name}: {}", crate::rauthy::friendly(&e));
         }
     }
 }
@@ -187,4 +211,27 @@ async fn wait_healthy(cfg: &Config, api: &str) -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     Err("PocketBase no arrancó a tiempo".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grupo_propio_valido_para_nombres_de_app() {
+        for name in ["ab".to_string(), "mi-app".into(), "a".repeat(30)] {
+            assert!(valid_name(&name));
+            assert!(crate::rauthy::valid_new_group(&new_group_name(&name, &[]).unwrap()));
+        }
+    }
+
+    #[test]
+    fn no_reutilizar_grupos_ni_subgrupos_previos() {
+        for name in ["app-users", "app-users-editores"] {
+            let groups = [crate::rauthy::Group { id: "previo".into(), name: name.into() }];
+            assert!(new_group_name("app", &groups).is_err());
+        }
+        let groups = [crate::rauthy::Group { id: "otro".into(), name: "otra-app-users".into() }];
+        assert_eq!(new_group_name("app", &groups).unwrap(), "app-users");
+    }
 }

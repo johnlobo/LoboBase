@@ -1,6 +1,11 @@
 """Pruebas del cliente y del descubrimiento de volúmenes, sin servicios."""
 import importlib.util
 import json
+import base64
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -16,6 +21,17 @@ def load(name):
 
 
 class Tools(unittest.TestCase):
+    def test_setup_genera_permisos_para_grupos_automaticos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "setup.py"
+            shutil.copyfile(ROOT / "setup.py", script)
+            result = subprocess.run([sys.executable, str(script), "example.test", "admin@example.test"], capture_output=True)
+            self.assertEqual(result.returncode, 0)
+            env = dict(line.split("=", 1) for line in (Path(directory) / ".env").read_text().splitlines())
+            config = json.loads(base64.b64decode(env["BOOTSTRAP_API_KEY"]))
+            group = next(right for right in config["access"] if right["group"] == "Groups")
+            self.assertEqual(set(group["access_rights"]), {"read", "create", "delete"})
+
     def test_backup_incluye_volumen_del_panel(self):
         copias = load("copias")
         container = {"Id": "panel", "Name": "/suite-local-panel-1", "State": {"Running": False},
