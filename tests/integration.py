@@ -130,7 +130,15 @@ def main():
             return response.text()
 
         def create(name):
-            html = form("/apps", {"name": name})
+            page.goto(PANEL)
+            create_form = page.locator('form[action="/apps"]')
+            create_form.locator('[name="name"]').fill(name)
+            with page.expect_navigation(wait_until="load") as navigation:
+                create_form.locator('button').click()
+            response = navigation.value
+            assert response.status == 200
+            assert page.locator("#operation-status").is_hidden()
+            html = response.text()
             password = re.search(r"Contraseña.*?<code>([0-9a-f]+)</code>", html, re.S).group(1)
             ident = docker("inspect", "--format", "{{.Id}}", "suite-app-" + name)
             resources.append({"name": name, "id": ident})
@@ -260,6 +268,11 @@ def main():
             no_temporary()
         assert api("schema", keys[1]) == []
         no_temporary()
+
+        # Las pestañas de datos mantienen su sesión reutilizable hasta caducar o reiniciar.
+        # Comprueba primero la limpieza de la API; el reinicio siguiente limpia también ese pool.
+        from panel_loading import check_loading_controls
+        check_loading_controls(page, PANEL, names[0], previews)
 
         # Las claves sobreviven al reinicio; el fichero no contiene su valor en claro.
         contents = docker("compose", "-f", str(ROOT / "local/compose.yaml"), "exec", "-T", "panel", "cat", "/data/gestion.json")

@@ -1,5 +1,78 @@
 // Mejora progresiva: sin JavaScript, todas las apps y acciones siguen accesibles.
 (() => {
+  const progress = document.querySelector('#operation-status');
+  const shell = document.querySelector('.shell');
+  let pending = null;
+
+  function startLoading(message, form = null) {
+    if (!progress || pending) return;
+    pending = { form, controls: [...document.querySelectorAll('button, input[type="submit"]')].map(control => [control, control.getAttribute('aria-disabled')]) };
+    // inert y aria-disabled bloquean la interacción sin excluir campos del POST.
+    // No se deshabilita el submitter: su name/value debe llegar al servidor.
+    pending.controls.forEach(([control]) => control.setAttribute('aria-disabled', 'true'));
+    if (form) form.setAttribute('aria-busy', 'true');
+    if (shell) shell.inert = true;
+    document.querySelector('#operation-label').textContent = message;
+    progress.hidden = false;
+    progress.focus({ preventScroll: true });
+  }
+
+  function resetLoading() {
+    if (pending) {
+      pending.form?.removeAttribute('aria-busy');
+      pending.controls.forEach(([control, value]) => {
+        if (value === null) control.removeAttribute('aria-disabled');
+        else control.setAttribute('aria-disabled', value);
+      });
+    }
+    pending = null;
+    if (shell) shell.inert = false;
+    if (progress) progress.hidden = true;
+  }
+  // Al volver desde el historial, el navegador puede restaurar el documento mientras esperaba.
+  window.addEventListener('pageshow', resetLoading);
+
+  function operationLabel(form, submitter) {
+    // Un control name=action oculta form.action; lee los atributos, no las propiedades.
+    const path = new URL(submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href, location.href).pathname;
+    const action = submitter?.name === 'action' ? submitter.value : new FormData(form).get('action');
+    const method = submitter?.getAttribute('formmethod') || form.getAttribute('method') || 'get';
+    if (method.toLowerCase() === 'get') return 'Cargando resultados…';
+    if (path === '/apps') return 'Creando aplicación…';
+    if (path === '/logout') return 'Cerrando sesión…';
+    if (path.endsWith('/delete')) return 'Borrando aplicación…';
+    if (path.endsWith('/key')) return action === 'revoke' ? 'Revocando clave…' : 'Generando clave…';
+    if (path.endsWith('/colecciones')) return action === 'apply' ? 'Aplicando esquema…' : 'Preparando plan de cambios…';
+    if (path.endsWith('/acceso')) return ({
+      'create-group': 'Creando grupo…', group: 'Guardando grupo exigido…',
+      redirects: 'Guardando retornos…', add: 'Añadiendo acceso…', remove: 'Quitando acceso…',
+    })[action] || 'Guardando acceso…';
+    if (path.endsWith('/usuarios')) return ({
+      create: 'Creando usuario…', invite: 'Enviando invitación…',
+      enable: 'Reactivando usuario…', disable: 'Desactivando usuario…',
+    })[action] || 'Actualizando usuarios…';
+    if (path.includes('/registros/')) return path.endsWith('/borrar') ? 'Borrando registro…' : 'Guardando registro…';
+    return 'Procesando…';
+  }
+
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+    const target = event.submitter?.getAttribute('formtarget') || form.getAttribute('target');
+    if (target && target !== '_self') return;
+    if (pending) { event.preventDefault(); return; }
+    startLoading(operationLabel(form, event.submitter), form);
+  });
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[href]');
+    if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+        || link.hasAttribute('download') || link.hasAttribute('data-loading-ignore') || link.target && link.target !== '_self') return;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== location.origin || url.pathname === location.pathname && url.search === location.search && url.hash) return;
+    if (pending) { event.preventDefault(); return; }
+    startLoading('Cargando…');
+  });
+
   const tbody = document.querySelector('#app-rows');
   if (tbody) {
     const rows = [...tbody.rows];
