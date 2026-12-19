@@ -1,7 +1,8 @@
 # LoboBase
 
 Suite ligera tipo Firebase: identidad ([Rauthy](https://github.com/sebadob/rauthy)), datos
-([PocketBase](https://pocketbase.io), uno por app) y un panel en Rust que crea y borra apps.
+([PocketBase](https://pocketbase.io), uno por app) y un panel en Rust que crea y borra apps. Cada app nueva recibe un grupo de usuarios propio,
+inicialmente vacío y exigido para entrar.
 
 | Carpeta / fichero | Qué es |
 |---|---|

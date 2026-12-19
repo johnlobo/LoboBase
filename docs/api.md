@@ -154,7 +154,8 @@ sin cuerpos, claves, contraseñas ni detalles internos.
 
 Añade el nuevo volumen mediante las versiones actualizadas de `compose.yaml` o `local/compose.yaml`
 y reconstruye el panel en tu procedimiento habitual. No regeneres `.env` ni las claves de Rauthy;
-no hace falta añadir servicios o cambiar permisos de su API.
+no hace falta añadir servicios. La API por app sigue sin crear grupos; para el alta de apps
+desde la web, la clave del panel necesita `Groups: read, create, delete` (ver [manual](manual.md#apps)).
 
 `copias.py` descubre los volúmenes del contenedor del panel mediante Docker, por lo que incluye
 `panel-data` automáticamente. Restaurar el panel también restaura hashes y revocaciones al momento

@@ -93,7 +93,9 @@ seguro. Detalles:
 - Si algo falla a medias, la cuenta puede haberse creado sin contraseña: el panel lo avisa y la
   persona puede usar el enlace del correo.
 
-**Grupos.** Sirven para limitar quién entra en cada app. En la pestaña **Acceso**:
+**Grupos.** Al crear una app se crea automáticamente `<nombre>-users`, vacío, y se exige ese
+grupo para entrar. Añade a las personas desde **Acceso**; el administrador del panel tampoco
+se añade automáticamente. Las apps existentes mantienen su configuración. En la pestaña **Acceso**:
 
 1. Si el grupo no existe, créalo con **Crear grupo** (propone `miapp-users`; puede dejarlo ya como
    grupo exigido de la app). Los grupos solo se pueden borrar en Rauthy.
@@ -118,8 +120,20 @@ administrador del panel, que equivale a controlar el servidor.
 ## Apps
 
 **Crear.** En el panel, escribe un nombre (2 a 30 letras minúsculas, números o guiones; empieza por
-letra). Se crean su base de datos, su login y su subdominio con certificado. **Guarda la contraseña
-de administrador: solo se muestra una vez.**
+letra). Se crean su base de datos, su login, el grupo vacío `<nombre>-users` exigido para entrar
+y su subdominio con certificado. **Guarda la contraseña de administrador: solo se muestra una vez.**
+
+Si la creación falla, se intenta deshacer también el grupo recién creado. No se reutiliza ningún
+grupo cuyo nombre se solape con el nuevo, para no heredar miembros ni introducir accesos cruzados
+por la restricción de prefijo. Si borraste
+una app y conservaste su grupo, revísalo en Rauthy antes de recrearla con el mismo nombre; no se
+elimina automáticamente al borrar una app porque puede estar usado en otros sitios.
+
+**Permisos de la clave del panel.** Necesita `Groups: read, create, delete` para crear el grupo y
+limpiarlo si falla el alta. `setup.py` los incluye para instalaciones nuevas. En una instalación
+existente, amplía los derechos de la clave `panel` desde la administración de claves de API de
+Rauthy. El bootstrap solo se aplica en el primer arranque: cambiar `.env` o ejecutar de nuevo
+`setup.py` no actualiza la clave existente. No regeneres las claves de cifrado.
 
 **Trabajar con ella.**
 

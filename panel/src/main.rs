@@ -791,9 +791,11 @@ async fn new_app(
             StatusCode::OK,
             page(&format!(
                 "<p>App creada: <a href=\"{u}/\">{u}</a> · <a href=\"{u}/_/\">Datos</a></p>\
+                 <p>Grupo de acceso creado: <code>{group}</code>. Está vacío: añade a los usuarios desde Acceso.</p>\
+                 <p><a href=\"/apps/{name}/acceso\">Configurar acceso</a></p>\
                  <p>Superusuario de PocketBase: <code>{}</code><br>\
                  Contraseña (no se volverá a mostrar): <code>{}</code></p><p>Para conectar tu web:</p>{}{back}",
-                escape(&c.admin_email), c.admin_password, views::snippet(&c.url), u = c.url
+                escape(&c.admin_email), c.admin_password, views::snippet(&c.url), u = c.url, group = escape(&c.group), name = logged
             )),
         ),
         Ok(Err(e)) => fail(StatusCode::BAD_GATEWAY, &e),

@@ -54,15 +54,23 @@ def api(path, key=None, method="GET", body=None, status=200, raw=None):
 def cleanup():
     if not REGISTRY.exists():
         return
+    env = dict(line.split("=", 1) for line in (ROOT / "local" / ".env").read_text().splitlines() if "=" in line)
+    key = "API-Key panel$" + env["BOOTSTRAP_API_KEY_SECRET"]
     for app in json.loads(REGISTRY.read_text()):
         inspect = subprocess.run(["docker", "inspect", app["id"]], capture_output=True, text=True)
-        if inspect.returncode:
-            continue
-        value = json.loads(inspect.stdout)[0]
-        assert value["Id"] == app["id"] and value["Config"]["Labels"]["suite.app"] == app["name"]
-        assert "suite-local_default" in value["NetworkSettings"]["Networks"]
-        docker("rm", "-f", app["id"])
-        docker("volume", "rm", "suite-app-" + app["name"] + "-data")
+        if inspect.returncode == 0:
+            value = json.loads(inspect.stdout)[0]
+            assert value["Id"] == app["id"] and value["Config"]["Labels"]["suite.app"] == app["name"]
+            assert "suite-local_default" in value["NetworkSettings"]["Networks"]
+            docker("rm", "-f", app["id"])
+            docker("volume", "rm", "suite-app-" + app["name"] + "-data")
+        # Solo el id del grupo cuya creación registró esta ejecución, nunca por nombre a ciegas.
+        if app.get("group"):
+            code, raw = request(RAUTHY + "/groups", token=key)
+            assert code == 200
+            if any(g["id"] == app["group"]["id"] and g["name"] == app["group"]["name"] for g in json.loads(raw)):
+                code, _ = request(RAUTHY + "/groups/" + app["group"]["id"], "DELETE", token=key)
+                assert code in (200, 204, 404)
     REGISTRY.unlink()
 
 
@@ -129,6 +137,11 @@ def main():
             assert response.status == status, f"Formulario {path}: HTTP {response.status}"
             return response.text()
 
+        def groups():
+            code, raw = request(RAUTHY + "/groups", token=ra_key)
+            assert code == 200
+            return json.loads(raw)
+
         def create(name):
             page.goto(PANEL)
             create_form = page.locator('form[action="/apps"]')
@@ -141,14 +154,47 @@ def main():
             html = response.text()
             password = re.search(r"Contraseña.*?<code>([0-9a-f]+)</code>", html, re.S).group(1)
             ident = docker("inspect", "--format", "{{.Id}}", "suite-app-" + name)
-            resources.append({"name": name, "id": ident})
+            group = next(g for g in groups() if g["name"] == name + "-users")
+            resources.append({"name": name, "id": ident, "group": group})
             REGISTRY.write_text(json.dumps(resources))
+            code, raw = request(RAUTHY + "/groups/" + group["id"] + "/users", token=ra_key)
+            assert code == 200 and json.loads(raw) == [], "El grupo nuevo debe estar vacío"
+            code, raw = request(RAUTHY + "/clients/app-" + name, token=ra_key)
+            assert code == 200 and json.loads(raw)["restrict_group_prefix"] == group["name"]
+            assert group["name"] in html
+            print("OK: app creada con su grupo vacío y exigido")
             return password
 
         def issue(name):
             html = form("/apps/" + name + "/key", {"action": "issue"})
             token = re.search(r"<pre>([0-9a-f]{64})</pre>", html).group(1)
             return token
+
+        # Una colisión no adopta ni modifica grupos previos, ni crea el cliente.
+        for suffix, extra in [("-users", ""), ("-users-editores", ""), ("-users", "-users-new")]:
+            collision = "api-col-" + secrets.token_hex(5)
+            code, raw = request(RAUTHY + "/groups", "POST", {"group": collision + suffix}, ra_key)
+            assert code in (200, 201)
+            own_group = json.loads(raw)
+            try:
+                form("/apps", {"name": collision + extra}, 502)
+                assert any(g["id"] == own_group["id"] and g["name"] == own_group["name"] for g in groups())
+                assert request(RAUTHY + "/clients/app-" + collision + extra, token=ra_key)[0] == 404
+            finally:
+                assert request(RAUTHY + "/groups/" + own_group["id"], "DELETE", token=ra_key)[0] in (200, 204)
+        # Provoca un fallo posterior a crear grupo y cliente sin tocar un volumen ajeno.
+        failed = "api-fail-" + secrets.token_hex(5)
+        volume = "suite-app-" + failed + "-data"
+        assert subprocess.run(["docker", "volume", "inspect", volume], capture_output=True).returncode != 0
+        docker("volume", "create", volume)
+        try:
+            form("/apps", {"name": failed}, 502)
+            assert not any(g["name"].startswith(failed + "-users") for g in groups())
+            assert request(RAUTHY + "/clients/app-" + failed, token=ra_key)[0] == 404
+            docker("volume", "inspect", volume)  # El rollback no debe borrar el volumen previo.
+        finally:
+            docker("volume", "rm", volume)
+        print("OK: colisiones conservadas y grupo propio retirado tras un fallo del alta")
 
         names = ["api-test-" + secrets.token_hex(5) for _ in range(2)]
         passwords = [create(name) for name in names]
@@ -159,6 +205,7 @@ def main():
         api("app", "f" * 64, status=401)
         a, b = [api("app", key) for key in keys]
         assert a["name"] == names[0] and b["name"] == names[1]
+        assert a["group"] == names[0] + "-users" and b["group"] == names[1] + "-users"
         assert api("app?app=" + names[1], keys[0])["name"] == names[0]
         api("apps/" + names[1], keys[0], status=404)
         api("group", keys[0], "PUT", {"app": names[1], "group": "otro"}, 400)
@@ -303,11 +350,26 @@ def main():
         old = issue(names[0])
         form("/apps/" + names[0] + "/delete", {"confirm": names[0]})
         api("app", old, status=401)
+        # Borrar una app no borra el grupo; retiramos solo el que creó esta prueba.
+        previous_group = resources[0]["group"]
+        assert any(g["id"] == previous_group["id"] for g in groups())
+        assert request(RAUTHY + "/groups/" + previous_group["id"], "DELETE", token=ra_key)[0] in (200, 204)
         create(names[0])
         api("app", old, status=401)
         new = issue(names[0])
         api("app", new)
         api("app", keys[1])
+
+        # El grupo de la segunda app sigue vacío: damos acceso explícito al usuario de prueba.
+        code, raw = request(RAUTHY + "/users", token=ra_key)
+        assert code == 200
+        admin = next(u for u in json.loads(raw) if u["email"] == env["BOOTSTRAP_ADMIN_EMAIL"])
+        code, raw = request(RAUTHY + "/users/" + admin["id"], token=ra_key)
+        assert code == 200
+        memberships = json.loads(raw).get("groups") or []
+        code, _ = request(RAUTHY + "/users/" + admin["id"], "PATCH",
+                          {"put": [{"key": "groups", "value": memberships + [names[1] + "-users"]}], "del": []}, ra_key)
+        assert code in (200, 204)
 
         # Login real de una app contra PocketBase y Rauthy, después de los cambios.
         page.goto(b["url"])
