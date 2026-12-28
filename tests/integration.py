@@ -320,6 +320,8 @@ def main():
         # Comprueba primero la limpieza de la API; el reinicio siguiente limpia también ese pool.
         from panel_loading import check_loading_controls
         check_loading_controls(page, PANEL, names[0], previews)
+        from panel_appearance import check_appearance
+        check_appearance(context, page, PANEL, RAUTHY, names[0], ra_client, previews)
 
         # Las claves sobreviven al reinicio; el fichero no contiene su valor en claro.
         contents = docker("compose", "-f", str(ROOT / "local/compose.yaml"), "exec", "-T", "panel", "cat", "/data/gestion.json")

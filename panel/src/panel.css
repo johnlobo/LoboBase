@@ -54,3 +54,16 @@ code.secret{font-size:18px;padding:6px 10px;background:#f5f7fb;border:1px solid 
 button[aria-disabled=true],input[type=submit][aria-disabled=true]{opacity:.6;cursor:progress}
 @keyframes operation-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.operation-spinner{animation:none}}
+
+/* Apariencia: imitación del login de Rauthy, con sus mismas variables. */
+.login-previews{display:grid;grid-template-columns:1fr 1fr;gap:14px}.login-previews figure{margin:0;min-width:0}
+.login-previews figcaption{font-size:13px;color:var(--muted);margin-top:6px;text-align:center}
+.login-preview{display:grid;gap:12px;justify-items:start;padding:20px;border:1px solid var(--line);border-radius:10px;background:hsl(var(--bg));color:hsl(var(--text));font-size:14px}
+.login-preview img{height:56px;max-width:100%;object-fit:contain}.login-nologo{display:grid;place-items:center;height:56px;font-size:12px}
+.login-preview strong{color:hsl(var(--text-high));font-size:18px}
+.login-field{width:100%;padding:8px 10px;border:1px solid hsl(var(--bg-high));border-radius:var(--radius)}
+.login-button{width:100%;text-align:center;font-weight:650;padding:7px 14px;background:hsl(var(--action));color:var(--btn-text);border-radius:var(--radius)}.login-link{color:hsl(var(--action))}
+label.color{display:flex;align-items:center;gap:12px;margin:0 0 10px}label.color input[type=color]{width:52px;height:34px;padding:3px;flex:none;cursor:pointer}
+.current-image{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}.current-image img{max-height:64px;max-width:70%;object-fit:contain}.current-favicon img{width:32px;height:32px}
+form.after{margin-top:12px}label.next{display:block;margin-top:18px}
+@media(max-width:700px){.tabs{flex-wrap:wrap;gap:12px 20px}.tabs a[aria-current=page]{margin-bottom:0;padding-bottom:2px}}
