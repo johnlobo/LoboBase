@@ -1,5 +1,7 @@
 //! Panel de la suite y API de gestión limitada por app.
 mod api;
+mod appearance;
+mod appearanceviews;
 mod auth;
 mod branding;
 mod keys;
@@ -101,6 +103,11 @@ async fn main() {
         .route("/apps/{name}", get(app_detail))
         .route("/apps/{name}/key", post(manage_key))
         .route("/apps/{name}/acceso", get(app_access).post(change_access))
+        .route("/apps/{name}/apariencia", get(appearance::show).post(appearance::change)
+            // Margen para los campos y separadores que acompañan a la imagen.
+            .layer(axum::extract::DefaultBodyLimit::max(appearance::MAX_IMAGE + 64 * 1024)))
+        .route("/apps/{name}/apariencia/tema", get(appearance::preview))
+        .route("/apps/{name}/apariencia/{kind}", get(appearance::image))
         .route("/apps/{name}/usuarios", get(app_users).post(change_users))
         .route("/apps/{name}/colecciones", get(app_collections).post(change_collections))
         .route("/apps/{name}/registros", get(records::index))

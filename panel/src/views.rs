@@ -72,7 +72,7 @@ fn open_pb(url: &str, hide: bool) -> String {
 }
 
 fn tabs(name: &str, current: &str, hide_native: bool) -> String {
-    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("colecciones", "Colecciones", "/colecciones"), ("registros", "Registros", "/registros"), ("actividad", "Actividad", "/actividad"), ("avanzado", "Avanzado", "/avanzado")];
+    let items = [("conexion", "Conexión", ""), ("acceso", "Acceso", "/acceso"), ("usuarios", "Usuarios", "/usuarios"), ("apariencia", "Apariencia", "/apariencia"), ("colecciones", "Colecciones", "/colecciones"), ("registros", "Registros", "/registros"), ("actividad", "Actividad", "/actividad"), ("avanzado", "Avanzado", "/avanzado")];
     let links = items.iter().filter(|(id, ..)| !(hide_native && *id == "avanzado")).map(|(id, label, path)| {
         let aria = if *id == current { r#" aria-current="page""# } else { "" };
         format!(r#"<a href="/apps/{name}{path}"{aria}>{label}</a>"#)
@@ -101,6 +101,11 @@ pub fn flash(code: &str) -> Option<&'static str> {
         "created" => "Registro creado.",
         "saved" => "Registro guardado.",
         "deleted" => "Registro borrado.",
+        "look-identity" => "Nombre y dirección guardados.",
+        "look-image" => "Imagen guardada.",
+        "look-image-deleted" => "Imagen quitada.",
+        "look-colors" => "Colores guardados.",
+        "look-reset" => "Colores por defecto restaurados.",
         "schema" => "Esquema aplicado.",
         "schema-warn" => "Esquema aplicado. Hay reglas públicas: revísalas en la tabla.",
         _ => return None,

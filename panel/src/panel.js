@@ -47,6 +47,11 @@
       'create-group': 'Creando grupo…', group: 'Guardando grupo exigido…',
       redirects: 'Guardando retornos…', add: 'Añadiendo acceso…', remove: 'Quitando acceso…',
     })[action] || 'Guardando acceso…';
+    if (path.endsWith('/apariencia')) return ({
+      identity: 'Guardando identidad…', colors: 'Guardando colores…', 'colors-reset': 'Restaurando colores…',
+      logo: 'Subiendo logo…', favicon: 'Subiendo favicon…',
+      'logo-delete': 'Quitando logo…', 'favicon-delete': 'Quitando favicon…',
+    })[action] || 'Guardando apariencia…';
     if (path.endsWith('/usuarios')) return ({
       create: 'Creando usuario…', invite: 'Enviando invitación…',
       enable: 'Reactivando usuario…', disable: 'Desactivando usuario…',
@@ -72,6 +77,35 @@
     if (pending) { event.preventDefault(); return; }
     startLoading('Cargando…');
   });
+
+  // Vista previa del login: el servidor calcula el tema, con las mismas reglas que al guardar.
+  const themeForm = document.querySelector('[data-theme-url]');
+  if (themeForm) {
+    const note = document.querySelector('#theme-status');
+    const initial = note.textContent;
+    let timer, request = 0;
+    themeForm.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const current = ++request;
+        const query = new URLSearchParams(['primary', 'light', 'dark'].map(id => [id, themeForm.elements[id].value]));
+        try {
+          const response = await fetch(`${themeForm.dataset.themeUrl}?${query}`);
+          const theme = await response.json();
+          if (current !== request) return;
+          note.textContent = response.ok ? 'Colores sin guardar.' : theme.error;
+          if (!response.ok) return;
+          document.querySelectorAll('[data-preview]').forEach(box => {
+            const radius = box.style.getPropertyValue('--radius');
+            box.style.cssText = theme[box.dataset.preview];
+            box.style.setProperty('--radius', radius);
+          });
+        } catch {
+          if (current === request) note.textContent = initial;
+        }
+      }, 120);
+    });
+  }
 
   const tbody = document.querySelector('#app-rows');
   if (tbody) {

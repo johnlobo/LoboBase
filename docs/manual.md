@@ -27,7 +27,7 @@ Entra con tu usuario de Rauthy. Exige **segundo factor** (passkey) y solo admite
 - **Crear** una app.
 - Abrir **Administrar** o pulsar el nombre de una app para ver su detalle, que tiene pestañas:
   **Conexión** (dirección, ejemplo de código y **clave de gestión**), **Acceso**, **Usuarios**,
-  **Colecciones**, **Registros**, **Actividad** y **Avanzado**. Se explican abajo.
+  **Apariencia**, **Colecciones**, **Registros**, **Actividad** y **Avanzado**. Se explican abajo.
 - Ir a **Usuarios**, **Grupos** y **Clientes** en Rauthy (enlaces del lateral).
 
 **Un solo sitio para cada app.** Todo lo habitual se hace en las pestañas, con la misma cuenta del
@@ -37,9 +37,10 @@ panel, sin entrar en Rauthy ni en PocketBase:
 |---|---|
 | Acceso | Elegir el grupo que da acceso a la app, ver y cambiar quién lo tiene y las direcciones de retorno |
 | Usuarios | Invitar a alguien (recibe un correo para poner su contraseña), desactivar o reactivar cuentas y ver las cuentas de la app sin acceso |
+| Apariencia | Nombre, dirección, logo, favicon y colores de la pantalla de login de la app |
 | Colecciones | Ver el esquema, **ver el plan de cambios** antes de aplicarlo y aplicarlo. Nunca borra colecciones ni campos |
 | Registros | Ver, buscar, crear, editar y borrar registros de las colecciones `base`. Las vistas se ven pero no se editan |
-| Actividad | Quién hizo qué en esa app: acceso, usuarios, esquema, registros y claves |
+| Actividad | Quién hizo qué en esa app: acceso, usuarios, apariencia, esquema, registros y claves |
 | Avanzado | Enlaces a PocketBase y Rauthy, para depurar |
 
 Dos avisos:
@@ -48,6 +49,22 @@ Dos avisos:
   **no se aplican** a lo que ves o cambias. Cada alta, edición y borrado queda en Actividad.
 - Los cambios de esquema desde el panel solo añaden y modifican. Para borrar una colección o un
   campo usa PocketBase desde **Avanzado**.
+
+**Apariencia.** Da identidad propia al login de cada app. Todo se guarda en su cliente de Rauthy; el
+panel no conserva copia.
+
+- **Nombre visible y dirección.** El nombre es el título del login (por defecto, el de la app) y la
+  dirección añade un enlace para volver a ella. No cambian el nombre interno ni los retornos.
+- **Logo y favicon.** PNG, JPEG o SVG de hasta 2 MB. El logo necesita 84 píxeles de alto como mínimo
+  y admite proporciones de hasta 4:1.
+- **Colores.** Se eligen el principal y los fondos de los temas claro y oscuro; el panel calcula el
+  resto para que los textos y el botón se lean bien (contraste 4,5:1 como mínimo). Por eso el color
+  principal puede quedar algo más claro u oscuro que el elegido. Guardar sustituye los colores
+  ajustados a mano en Rauthy.
+
+Solo aparecen las apps creadas en LoboBase. Otros clientes, y el tema por defecto (cliente `rauthy`),
+se cambian en Rauthy: **Clients → Branding**. Quien ya tiene la sesión abierta puede entrar sin ver
+esta pantalla.
 
 **Actividad.** Se guarda en `actividad.jsonl` del volumen del panel (rotado al llegar a 1 MiB, se
 conservan dos ficheros), y también sale por `docker compose logs panel`. Anota fecha, administrador,
