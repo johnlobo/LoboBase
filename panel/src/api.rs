@@ -1,4 +1,5 @@
-//! API limitada a una app; errores públicos sin respuestas internas ni credenciales.
+//! API de gestión: una clave por app y otra de plataforma que solo lista y crea apps.
+//! Errores públicos sin respuestas internas ni credenciales.
 use crate::{
     docker::{self, App},
     pb, schema, Config,
@@ -102,6 +103,7 @@ impl Limits {
 pub fn router() -> Router<Arc<Config>> {
     Router::new()
         .route("/app", get(app))
+        .route("/apps", get(list).post(create))
         .route("/schema", get(export).put(apply))
         .route("/redirect-uris", put(redirects))
         .route("/group", put(group))
@@ -114,9 +116,12 @@ pub fn router() -> Router<Arc<Config>> {
 
 pub async fn guard(State(cfg): State<Arc<Config>>, request: Request<Body>, next: Next) -> Response {
     let token = bearer(request.headers());
-    let found = token.and_then(|t| cfg.keys.lock().unwrap().find(t));
+    let found = token.and_then(|t| {
+        let store = cfg.keys.lock().unwrap();
+        store.find(t).map(|(_, key)| key.hash).or_else(|| store.find_platform(t))
+    });
     // El limitador conserva hashes, nunca claves en claro ni direcciones suministradas por el cliente.
-    let hash = found.as_ref().map(|(_, key)| key.hash.as_str());
+    let hash = found.as_deref();
     if !cfg.limits.lock().unwrap().allow(hash, found.is_some()) {
         return (
             [(header::RETRY_AFTER, "60")],
@@ -157,6 +162,134 @@ async fn target(cfg: &Config, headers: &HeaderMap) -> Result<App, Error> {
     apps.into_iter()
         .find(|app| app.name == name && app.id == key.container_id)
         .ok_or_else(Error::invalid)
+}
+
+/// Clave de plataforma. Las de app no valen aquí, ni esta en las rutas de una app.
+fn platform(cfg: &Config, headers: &HeaderMap) -> Result<(), Error> {
+    bearer(headers)
+        .and_then(|token| cfg.keys.lock().unwrap().find_platform(token))
+        .map(|_| ())
+        .ok_or_else(Error::invalid)
+}
+
+async fn list(State(cfg): State<Arc<Config>>, headers: HeaderMap) -> Result<Json<Value>, Error> {
+    platform(&cfg, &headers)?;
+    let mut apps = docker::list_apps(&cfg.network).await.map_err(|_| Error::upstream())?;
+    apps.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Json(json!(apps
+        .iter()
+        .map(|a| json!({"name": a.name, "url": cfg.app_url(&a.name, a.port), "running": a.status.starts_with("Up")}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewApp {
+    name: String,
+    /// Correos con cuenta en Rauthy que entrarán en el grupo de la app.
+    #[serde(default)]
+    members: Vec<String>,
+}
+
+const MAX_MEMBERS: usize = 20;
+
+/// Identificadores de las cuentas pedidas, sin repetir; `None` si alguna no existe.
+fn resolve_members(users: &[crate::rauthy::User], emails: &[String]) -> Option<Vec<String>> {
+    let mut ids = Vec::new();
+    for email in emails {
+        let id = &users.iter().find(|u| u.email.eq_ignore_ascii_case(email.trim()))?.id;
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    Some(ids)
+}
+
+async fn create(
+    State(cfg): State<Arc<Config>>,
+    headers: HeaderMap,
+    input: Input,
+) -> Result<(StatusCode, Json<Value>), Error> {
+    platform(&cfg, &headers)?;
+    let value: NewApp = serde_json::from_value(body(input)?).map_err(|_| Error::bad())?;
+    if !crate::create::valid_name(&value.name) {
+        return Err(Error(
+            StatusCode::BAD_REQUEST,
+            "Nombre no válido: de 2 a 30 minúsculas, números o guiones, empezando por letra",
+        ));
+    }
+    if value.members.len() > MAX_MEMBERS {
+        return Err(Error(StatusCode::BAD_REQUEST, "Demasiados miembros"));
+    }
+    // En una tarea aparte: si el cliente se desconecta, el alta (o su deshacer) termina igual.
+    tokio::spawn(async move {
+        let _guard = cfg.lock.lock().await;
+        // Se repite bajo el candado, por si la clave se revocó mientras esperaba.
+        platform(&cfg, &headers)?;
+        let result = provision(&cfg, &value).await;
+        cfg.activity.record(crate::activity::PLATFORM_ACTOR, &value.name, "app-crear", "", result.is_ok());
+        result.map(|v| (StatusCode::CREATED, Json(v)))
+    })
+    .await
+    .map_err(|_| Error::upstream())?
+}
+
+async fn provision(cfg: &Config, input: &NewApp) -> Result<Value, Error> {
+    let apps = docker::list_apps(&cfg.network).await.map_err(|_| Error::upstream())?;
+    if apps.iter().any(|a| a.name == input.name) {
+        return Err(Error(StatusCode::CONFLICT, "Ya existe una app con ese nombre"));
+    }
+    let groups = crate::rauthy::groups(cfg).await.map_err(|_| Error::upstream())?;
+    if crate::create::new_group_name(&input.name, &groups).is_err() {
+        return Err(Error(
+            StatusCode::CONFLICT,
+            "Ya existe un grupo que se solapa con el de esa app; usa otro nombre",
+        ));
+    }
+    // Antes de crear nada: un correo equivocado no debe dejar una app a medias.
+    let members = if input.members.is_empty() {
+        Vec::new()
+    } else {
+        let users = crate::rauthy::users(cfg).await.map_err(|_| Error::upstream())?;
+        resolve_members(&users, &input.members)
+            .filter(|ids| ids.iter().all(|id| crate::rauthy::valid_id(id)))
+            .ok_or(Error(StatusCode::BAD_REQUEST, "Algún miembro no tiene cuenta en LoboBase"))?
+    };
+    let created = crate::create::create_app(cfg, &input.name).await.map_err(|e| {
+        eprintln!("gestion app={} accion=app-crear detalle={e}", input.name);
+        Error::upstream()
+    })?;
+
+    // La app ya existe: desde aquí los fallos son avisos, no se destruye lo creado.
+    let mut warnings: Vec<&str> = Vec::new();
+    for id in &members {
+        let added = async {
+            let current = crate::rauthy::user_groups(cfg, id).await?;
+            let new = crate::rauthy::with_group(&current, &created.group, true);
+            crate::rauthy::set_user_groups(cfg, id, &new).await
+        }
+        .await;
+        cfg.activity.record(crate::activity::PLATFORM_ACTOR, &input.name, "acceso-add", id, added.is_ok());
+        if added.is_err() && warnings.is_empty() {
+            warnings.push("No se pudo dar acceso a todos los miembros: revísalo en el panel, pestaña Acceso");
+        }
+    }
+    let key = match docker::list_apps(&cfg.network).await {
+        Ok(apps) => apps
+            .iter()
+            .find(|a| a.name == input.name)
+            .and_then(|a| cfg.keys.lock().unwrap().issue(&a.name, &a.id).ok()),
+        Err(_) => None,
+    };
+    if key.is_none() {
+        warnings.push("No se pudo emitir la clave de gestión: genérala en el panel");
+    }
+    Ok(json!({
+        "name": input.name, "url": created.url, "oidc_client": format!("app-{}", input.name),
+        "group": created.group, "key": key,
+        "admin_email": created.admin_email, "admin_password": created.admin_password,
+        "warnings": warnings,
+    }))
 }
 
 async fn client(cfg: &Config, app: &App) -> Result<Value, Error> {
@@ -420,6 +553,17 @@ mod tests {
             );
         }
         assert!(validate_redirects(&vec!["https://example.test/".into(); 33]).is_err());
+    }
+    #[test]
+    fn miembros_por_correo() {
+        let user = |id: &str, email: &str| crate::rauthy::User {
+            id: id.into(), email: email.into(), name: String::new(), last_login: None,
+        };
+        let users = [user("a1", "ana@example.test"), user("b2", "luis@example.test")];
+        let ids = resolve_members(&users, &["ANA@example.test".into(), " ana@example.test ".into()]);
+        assert_eq!(ids, Some(vec!["a1".to_string()]));
+        assert_eq!(resolve_members(&users, &["ana@example.test".into(), "otra@example.test".into()]), None);
+        assert_eq!(resolve_members(&users, &[]), Some(vec![]));
     }
     #[test]
     fn grupos() {

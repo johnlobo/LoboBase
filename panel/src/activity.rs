@@ -15,6 +15,8 @@ const MAX_BYTES: u64 = 1024 * 1024;
 const FIELD_LIMIT: usize = 200;
 /// Quien actúa cuando el cambio llega por la API de gestión con su clave y no por el panel.
 pub const API_ACTOR: &str = "clave de gestión";
+/// Lo mismo para la clave de plataforma, que solo lista y crea apps.
+pub const PLATFORM_ACTOR: &str = "clave de plataforma";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -95,6 +97,8 @@ pub fn label(action: &str) -> &str {
         "app-borrar" => "Borrar la app",
         "clave-issue" => "Generar clave de gestión",
         "clave-revoke" => "Revocar clave de gestión",
+        "plataforma-issue" => "Generar clave de plataforma",
+        "plataforma-revoke" => "Revocar clave de plataforma",
         "acceso-add" => "Dar acceso a un usuario",
         "acceso-remove" => "Quitar acceso a un usuario",
         "acceso-group" => "Cambiar el grupo exigido",

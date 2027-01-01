@@ -34,7 +34,7 @@ pub fn random_hex(bytes: usize) -> String {
 }
 
 /// Rauthy restringe por prefijo: evita heredar miembros o solapar el grupo de otra app.
-fn new_group_name(name: &str, groups: &[crate::rauthy::Group]) -> Result<String, String> {
+pub(crate) fn new_group_name(name: &str, groups: &[crate::rauthy::Group]) -> Result<String, String> {
     let group = format!("{name}-users");
     if groups.iter().any(|g| g.name.starts_with(&group) || group.starts_with(&g.name)) {
         return Err(format!("Ya existe un grupo cuyo nombre se solapa con «{group}». No se reutiliza para evitar accesos cruzados; revisa esos grupos o usa otro nombre de app."));

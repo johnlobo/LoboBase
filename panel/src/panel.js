@@ -39,6 +39,7 @@
     const method = submitter?.getAttribute('formmethod') || form.getAttribute('method') || 'get';
     if (method.toLowerCase() === 'get') return 'Cargando resultados…';
     if (path === '/apps') return 'Creando aplicación…';
+    if (path === '/plataforma/key') return action === 'revoke' ? 'Revocando clave de plataforma…' : 'Generando clave de plataforma…';
     if (path === '/logout') return 'Cerrando sesión…';
     if (path.endsWith('/delete')) return 'Borrando aplicación…';
     if (path.endsWith('/key')) return action === 'revoke' ? 'Revocando clave…' : 'Generando clave…';

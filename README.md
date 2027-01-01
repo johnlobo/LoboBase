@@ -7,7 +7,8 @@ inicialmente vacío y exigido para entrar.
 | Carpeta / fichero | Qué es |
 |---|---|
 | `panel/` | El panel |
-| `docs/api.md` | API de gestión por app y cliente Python |
+| `docs/api.md` | API para crear y configurar apps, cliente Python y MCP |
+| `lobo.py`, `lobo_mcp.py` | Cliente de la API y servidor MCP |
 | `docs/manual.md` | Manual de uso |
 | `docs/api-guia.md` | Guía práctica de la API de gestión |
 | `docs/integracion.md` | Manual de integración: SDK, API REST y OIDC |

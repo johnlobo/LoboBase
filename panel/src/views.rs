@@ -31,7 +31,7 @@ fn badge(app: &App) -> String {
     format!(r#"<span class="badge {class}" title="{}">{state}</span>"#, escape(&app.status))
 }
 
-pub fn index(cfg: &Config, apps: Result<Vec<App>, String>, email: &str, csrf: &str) -> Html<String> {
+pub fn index(cfg: &Config, apps: Result<Vec<App>, String>, email: &str, csrf: &str, has_key: bool) -> Html<String> {
     let heading = r##"<div class="heading"><div><h1>Aplicaciones</h1><p class="muted">Todas tus apps, en una vista de trabajo.</p></div><a class="btn primary" href="#crear">+ Nueva app</a></div>"##;
     let list = match apps {
         Ok(mut apps) => {
@@ -50,7 +50,13 @@ pub fn index(cfg: &Config, apps: Result<Vec<App>, String>, email: &str, csrf: &s
         Err(e) => format!(r#"<div class="card danger" role="alert">{}</div>"#, escape(&e)),
     };
     let create = format!(r#"<section class="card create" id="crear"><h2>Nueva aplicación</h2><p class="muted">Crea una base de datos independiente y su grupo de usuarios, vacío y exigido para entrar.</p><form method="post" action="/apps"><label for="app-name">Nombre de la aplicación</label><div class="row"><input id="app-name" name="name" required autocapitalize="none" placeholder="mi-aplicacion" pattern="[A-Za-z][A-Za-z0-9\-]{{1,29}}" aria-describedby="name-help" title="De 2 a 30 letras sin acentos, números o guiones; empieza por letra"><input name="csrf" type="hidden" value="{}"><button class="primary">Crear aplicación</button></div><p class="hint" id="name-help">De 2 a 30 letras sin acentos, números o guiones, empezando por letra. Se guarda en minúsculas y tarda unos segundos.</p></form></section>"#, escape(csrf));
-    authenticated(cfg, email, csrf, &format!("{heading}{list}{create}"))
+    let (state, issue, revoke) = if has_key {
+        ("Hay una clave activa.", "Generar otra clave", r#"<button name="action" value="revoke">Revocar clave</button>"#)
+    } else {
+        ("No hay ninguna clave activa.", "Generar clave", "")
+    };
+    let platform = format!(r#"<section class="card create" id="plataforma"><h2>Clave de plataforma</h2><p class="muted">Permite listar y crear aplicaciones desde una herramienta o una IA. No sirve para borrar apps ni para administrar las que ya existen.</p><p class="notice">{state} Se muestra una sola vez; generar otra revoca la anterior.</p><form method="post" action="/plataforma/key"><input name="csrf" type="hidden" value="{}"><div class="actions"><button name="action" value="issue">{issue}</button>{revoke}</div></form></section>"#, escape(csrf));
+    authenticated(cfg, email, csrf, &format!("{heading}{list}{create}{platform}"))
 }
 
 pub fn detail(cfg: &Config, app: &App, email: &str, csrf: &str) -> Html<String> {
