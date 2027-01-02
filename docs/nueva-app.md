@@ -18,6 +18,8 @@ Cada app queda en `https://miapp.apps.DOMINIO` (base de datos y API).
 
 ## 1. Crear la app
 
+También puedes crearla sin entrar en el panel, [por API o MCP](api.md#crear-apps-clave-de-plataforma).
+
 1. Entra en `https://PANEL` y crea la app. Nombre: de 2 a 30 caracteres, minúsculas, números y
    guiones, empezando por letra.
 2. **Guarda la contraseña de administrador**: solo se muestra una vez.

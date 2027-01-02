@@ -1,9 +1,10 @@
 # API de gestión
 
-Configura una app existente desde tu proyecto o desde una IA. Para el flujo de trabajo paso a paso,
+Crea apps y configúralas desde tu proyecto o desde una IA. Para el flujo de trabajo paso a paso,
 ver la [guía práctica](api-guia.md); esta página es la referencia. La API está en el dominio del
-panel, bajo `/api/v1`, y responde en JSON. No aloja webs ni funciones y no permite crear, borrar,
-parar ni arrancar aplicaciones.
+panel, bajo `/api/v1`, y responde en JSON. No aloja webs ni funciones y no permite borrar,
+parar ni arrancar aplicaciones. Crear apps necesita la [clave de plataforma](#crear-apps-clave-de-plataforma);
+el resto de rutas usan la clave de gestión de cada app.
 
 Para trabajar con registros, ficheros y login, sigue usando la API de PocketBase y
 [el manual de integración](integracion.md). **Poseer esta clave equivale a administrar esa app**:
@@ -34,7 +35,53 @@ Authorization: Bearer CLAVE
 La clave determina la app. No hay un parámetro de app, contenedor, URL de PocketBase o cliente
 OIDC en las peticiones. El panel obtiene esos datos de su estado y de Docker, no del cuerpo HTTP.
 
-## Rutas
+## Crear apps: clave de plataforma
+
+Se genera en la portada del panel, **Clave de plataforma** (sesión con passkey y CSRF). Hay una sola;
+generar otra revoca la anterior. Solo permite listar y crear: no borra apps ni da acceso a las que ya
+existen. Sí recibe las claves de las que crea, y cada app consume memoria y disco del servidor: trátala
+como una credencial de administración.
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /api/v1/apps` | — | Array con `name`, `url` y `running` |
+| `POST /api/v1/apps` | `{"name": "miapp", "members": ["ana@example.test"]}` | `201` con `name`, `url`, `oidc_client`, `group`, `key`, `admin_email`, `admin_password` y `warnings` |
+
+`members` es opcional (máximo 20): cuentas que ya existen en Rauthy y que entrarán en el grupo nuevo de la
+app. Si alguna no existe, responde `400` y no crea nada. Un nombre en uso o un grupo que se solapa dan `409`.
+`key` es la clave de gestión de la app nueva; ni ella ni `admin_password` se vuelven a mostrar. Si algo falla
+después de crear la app, no se deshace: aparece en `warnings`.
+
+```sh
+export LOBOBASE_PLATFORM_KEY=…      # de forma privada, igual que LOBOBASE_KEY
+python3 lobo.py apps
+python3 lobo.py crear miapp ana@example.test
+```
+
+## MCP
+
+`lobo_mcp.py` es un servidor MCP por stdio, sin dependencias, con las herramientas `listar_apps`, `crear_app`,
+`ver_app`, `exportar_esquema`, `aplicar_esquema` y `poner_retornos`. No puede borrar apps ni quitar la
+restricción de grupo.
+
+1. Genera la clave de plataforma y guárdala en `~/.config/lobobase/plataforma.env`, con permisos 600:
+
+   ```text
+   LOBOBASE_URL=https://panel.example.test
+   LOBOBASE_PLATFORM_KEY=…
+   ```
+
+2. Regístralo en Claude Code:
+
+   ```sh
+   claude mcp add --scope user lobobase -- python3 /ruta/a/LoboBase/lobo_mcp.py
+   ```
+
+`crear_app` guarda las claves de la app en `~/.config/lobobase/apps/<app>.env` (600) y devuelve solo la ruta, para
+que no queden en la conversación. Para usar las demás herramientas con una app creada en el panel, genera su
+clave de gestión y guárdala ahí con `LOBOBASE_URL` y `LOBOBASE_KEY`.
+
+## Rutas de una app
 
 | Método y ruta | Cuerpo | Respuesta |
 |---|---|---|
@@ -136,6 +183,7 @@ Los errores tienen la forma `{"error": "mensaje"}`, sin respuestas internas, cla
 |---|---|
 | `400` | JSON, esquema, grupo o retornos rechazados |
 | `401` | Falta la clave, es falsa/revocada o ya no corresponde a la instancia de la app |
+| `409` | El nombre de la app ya existe o su grupo se solapa con otro |
 | `404` / `405` | Ruta o método fuera de esta API |
 | `413` | Cuerpo superior a 1 MiB |
 | `429` | Límite alcanzado; `Retry-After: 60` |

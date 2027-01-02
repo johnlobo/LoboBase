@@ -13,6 +13,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -235,6 +236,54 @@ def main():
         api("group", keys[0], "PUT", {"group": ""}, 400)
         api("group", keys[0], "PUT", raw=b"{", status=400)
         api("schema", keys[0], "PUT", raw=b" " * (1024 * 1024 + 1), status=413)
+
+        # Clave de plataforma: crea apps por API y MCP, y no sirve para administrar las existentes.
+        api("apps", keys[0], status=401)
+        api("apps", keys[0], "POST", {"name": "api-no"}, 401)
+        form("/plataforma/key", {"action": "issue", "csrf": "incorrecto"}, 403)
+        def platform_key():
+            return re.search(r"<pre>([0-9a-f]{64})</pre>", form("/plataforma/key", {"action": "issue"})).group(1)
+        old_platform, platform = platform_key(), platform_key()
+        api("apps", old_platform, status=401)
+        assert {n: True for n in names}.items() <= {x["name"]: x["running"] for x in api("apps", platform)}.items()
+        for path in ["app", "schema"]:
+            api(path, platform, status=401)
+        api("group", platform, "PUT", {"group": None}, 401)
+        api("apps", platform, "POST", {"name": "No Vale"}, 400)
+        api("apps", platform, "POST", {"name": "api-no", "extra": 1}, 400)
+        api("apps", platform, "POST", {"name": names[0]}, 409)
+        made = ["api-test-" + secrets.token_hex(5) for _ in range(2)]
+        api("apps", platform, "POST", {"name": made[0], "members": ["nadie@example.test"]}, 400)
+        assert not any(g["name"].startswith(made[0]) for g in groups()), "Un miembro desconocido no debe crear nada"
+
+        def register(name):
+            ident = docker("inspect", "--format", "{{.Id}}", "suite-app-" + name)
+            group = next(g for g in groups() if g["name"] == name + "-users")
+            resources.append({"name": name, "id": ident, "group": group})
+            REGISTRY.write_text(json.dumps(resources))
+            code, raw = request(RAUTHY + "/groups/" + group["id"] + "/users", token=ra_key)
+            assert code == 200
+            return [u["email"] for u in json.loads(raw)]
+
+        born = api("apps", platform, "POST", {"name": made[0], "members": [env["BOOTSTRAP_ADMIN_EMAIL"]]}, 201)
+        assert register(made[0]) == [env["BOOTSTRAP_ADMIN_EMAIL"]] and born["warnings"] == []
+        assert api("app", born["key"])["group"] == made[0] + "-users"
+        with tempfile.TemporaryDirectory() as directory:
+            settings = {**os.environ, "LOBOBASE_CONFIG_DIR": directory, "LOBOBASE_URL": PANEL, "LOBOBASE_PLATFORM_KEY": platform}
+            def mcp(tool, **arguments):
+                message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+                run = subprocess.run([sys.executable, str(ROOT / "lobo_mcp.py")], input=json.dumps(message) + "\n", capture_output=True, text=True, env=settings)
+                result = json.loads(run.stdout)["result"]
+                assert not result["isError"], f"Falló la herramienta {tool}"
+                return json.loads(result["content"][0]["text"])
+            mcp("crear_app", nombre=made[1])
+            assert register(made[1]) == []
+            assert mcp("ver_app", app=made[1])["name"] == made[1]
+            assert made[1] in [x["name"] for x in mcp("listar_apps")]
+        form("/plataforma/key", {"action": "revoke"})
+        api("apps", platform, status=401)
+        api("app", born["key"])
+        print("OK: clave de plataforma y MCP crean apps sin acceso a las existentes")
 
         c = {"id": "pbc_pruebas", "name": "pruebas", "type": "base", "fields": [{"id": "f_texto", "name": "texto", "type": "text"}], "indexes": [], **{r: "" for r in ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"]}}
         other = copy.deepcopy(c)

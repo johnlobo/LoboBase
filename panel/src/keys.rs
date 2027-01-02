@@ -26,6 +26,9 @@ pub struct Temporary {
 pub struct Data {
     pub keys: BTreeMap<String, Key>,
     pub pending: Vec<Temporary>,
+    /// Hash de la clave de plataforma: solo permite listar y crear apps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
 }
 
 pub struct Store {
@@ -71,6 +74,7 @@ impl Store {
                 .pending
                 .iter()
                 .any(|p| !hex64(&p.container_id) || !valid_temporary_email(&p.email))
+            || data.platform.as_ref().is_some_and(|hash| !hex64(hash))
         {
             return Err("Estado de gestión no válido".into());
         }
@@ -133,6 +137,29 @@ impl Store {
         Ok(token)
     }
 
+    /// Hash de la clave de plataforma si `token` es la vigente.
+    pub fn find_platform(&self, token: &str) -> Option<String> {
+        if !hex64(token) {
+            return None;
+        }
+        let hash = digest(token);
+        self.data.platform.clone().filter(|known| equal(known, &hash))
+    }
+
+    pub fn issue_platform(&mut self) -> Result<String, String> {
+        let token = random_hex(32);
+        let mut data = self.data.clone();
+        data.platform = Some(digest(&token));
+        self.replace(data)?;
+        Ok(token)
+    }
+
+    pub fn revoke_platform(&mut self) -> Result<(), String> {
+        let mut data = self.data.clone();
+        data.platform = None;
+        self.replace(data)
+    }
+
     pub fn revoke(&mut self, name: &str) -> Result<(), String> {
         let mut data = self.data.clone();
         data.keys.remove(name);
@@ -167,6 +194,26 @@ mod tests {
         assert!(store.find("falsa").is_none());
         store.revoke("prueba").unwrap();
         assert!(Store::open(dir.clone()).unwrap().find(&next).is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn clave_de_plataforma_separada_de_las_de_app() {
+        let dir = std::env::temp_dir().join(format!("lobo-{}", random_hex(8)));
+        // Un estado anterior, sin el campo nuevo, sigue abriendo.
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("gestion.json"), r#"{"keys":{},"pending":[]}"#).unwrap();
+        let mut store = Store::open(dir.clone()).unwrap();
+        let app = store.issue("prueba", &"a".repeat(64)).unwrap();
+        let platform = store.issue_platform().unwrap();
+        assert!(!fs::read_to_string(dir.join("gestion.json")).unwrap().contains(&platform));
+        let mut store = Store::open(dir.clone()).unwrap();
+        assert!(store.find_platform(&platform).is_some() && store.find(&platform).is_none());
+        assert!(store.find(&app).is_some() && store.find_platform(&app).is_none());
+        let next = store.issue_platform().unwrap();
+        assert!(store.find_platform(&platform).is_none() && store.find_platform(&next).is_some());
+        store.revoke_platform().unwrap();
+        let store = Store::open(dir.clone()).unwrap();
+        assert!(store.find_platform(&next).is_none() && store.find(&app).is_some());
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]

@@ -19,7 +19,10 @@ configure su app** sin entrar en el panel ni en el administrador de PocketBase. 
 | Dar de alta direcciones de retorno del login | `PUT /redirect-uris` | `retornos` |
 | Limitar quién entra, por grupo | `PUT /group` | `grupo` |
 
-No sirve para crear, borrar, parar o arrancar apps, ni para trabajar con los registros: eso sigue
+Para **crear** apps hace falta otra clave, la de plataforma, y también se puede hacer por MCP:
+[ver la referencia](api.md#crear-apps-clave-de-plataforma).
+
+No sirve para borrar, parar o arrancar apps, ni para trabajar con los registros: eso sigue
 siendo el panel y la API de PocketBase ([integración](integracion.md)).
 
 **La clave equivale a administrar esa app.** Trátala como una contraseña de administrador: nunca en
@@ -62,7 +65,7 @@ Debe devolver el nombre, la dirección, el cliente de login, los retornos y el g
 | Si ves… | Significa |
 |---|---|
 | `HTTP 401: Clave no válida` | La clave está mal copiada, revocada, o la app se recreó |
-| `LOBOBASE_KEY no tiene el formato esperado` | No son 64 caracteres hexadecimales |
+| `La clave no tiene el formato esperado` | No son 64 caracteres hexadecimales |
 | `Configura LOBOBASE_URL…` | Falta una de las dos variables |
 | `No se pudo conectar con LoboBase` | Dirección incorrecta o sin red |
 

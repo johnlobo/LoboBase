@@ -100,6 +100,7 @@ async fn main() {
         .route("/assets/favicon-32.png", get(branding::favicon_png))
         .route("/favicon.ico", get(branding::favicon_ico))
         .route("/apps", post(new_app))
+        .route("/plataforma/key", post(platform_key))
         .route("/apps/{name}", get(app_detail))
         .route("/apps/{name}/key", post(manage_key))
         .route("/apps/{name}/acceso", get(app_access).post(change_access))
@@ -164,9 +165,10 @@ async fn index(State(cfg): State<Arc<Config>>, headers: HeaderMap) -> Response {
         return Redirect::to("/login").into_response();
     };
     let apps = docker::list_apps(&cfg.network).await;
+    let has_key = cfg.keys.lock().unwrap().data.platform.is_some();
     (
         [(header::CACHE_CONTROL, "no-store")],
-        views::index(&cfg, apps, &session.email, &session.csrf),
+        views::index(&cfg, apps, &session.email, &session.csrf, has_key),
     ).into_response()
 }
 
@@ -814,6 +816,37 @@ async fn new_app(
 struct ManageKey {
     csrf: String,
     action: String,
+}
+
+/// Clave de plataforma: permite crear apps desde una herramienta, sin entrar en el panel.
+async fn platform_key(State(cfg): State<Arc<Config>>, headers: HeaderMap, Form(form): Form<ManageKey>) -> Response {
+    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    let session = auth::session(&cfg, &headers);
+    if let Err(message) = key_form_error(session.as_ref().map(|s| s.csrf.as_str()), &form.csrf, same_origin(&headers)) {
+        return (StatusCode::FORBIDDEN, no_store, page(message)).into_response();
+    }
+    let session = session.expect("key_form_error exige sesión");
+    if !["issue", "revoke"].contains(&form.action.as_str()) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    // Mismo candado que las altas: una revocación no se cruza con una en curso.
+    let _guard = cfg.lock.lock().await;
+    let result = {
+        let mut store = cfg.keys.lock().unwrap();
+        if form.action == "issue" {
+            store.issue_platform().map(|token| format!(
+                "<p>Clave de plataforma (solo se muestra esta vez):</p><pre>{token}</pre>\
+                 <p>La anterior ha dejado de valer. Guárdala en LOBOBASE_PLATFORM_KEY, en el equipo desde el que se crearán las apps.</p>"))
+        } else {
+            store.revoke_platform().map(|_| "<p>Clave de plataforma revocada.</p>".into())
+        }
+    };
+    cfg.activity.record(&session.email, "", &format!("plataforma-{}", form.action), "", result.is_ok());
+    let (status, message) = match result {
+        Ok(body) => (StatusCode::OK, body),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "<p>No se pudo guardar el cambio de clave.</p>".into()),
+    };
+    (status, no_store, page(&format!("{message}<p><a href=/>Volver</a></p>"))).into_response()
 }
 
 async fn manage_key(
